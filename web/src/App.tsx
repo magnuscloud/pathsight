@@ -4,9 +4,11 @@ import { useApi } from "./lib/useApi";
 import Topology from "./pages/Topology";
 import Planned from "./pages/Planned";
 import Diagnostics from "./pages/Diagnostics";
+import Connect from "./pages/Connect";
 import { useRedact } from "./lib/redact";
 
 const screens = [
+  { path: "/connect", label: "Connect AWS" },
   { path: "/topology", label: "Topology" },
   { path: "/path-analyzer", label: "Path Analyzer", blurb: "Pick a source and destination and see the forward and return path hop by hop, with the route that decided each hop, the firewall on the way, an asymmetry flag and a verdict. Every path is labelled “calculated”." },
   { path: "/dns", label: "DNS Explorer", blurb: "Resolve a name from a chosen VPC: which Resolver rule or hosted zone decides, and which network path the query takes." },
@@ -15,6 +17,13 @@ const screens = [
   { path: "/reports", label: "Reports", blurb: "Markdown and PDF report with diagrams, plus saved scans to compare." },
   { path: "/diagnostics", label: "Diagnostics" },
 ];
+
+// The landing page: Topology once there is a scan (or the demo), otherwise Connect AWS.
+function Home({ demo, ready }: { demo?: boolean; ready: boolean }) {
+  const scans = useApi<unknown[]>("/api/v1/scans");
+  if (!ready || scans.loading) return <p className="muted">Loading…</p>;
+  return <Navigate to={demo || (scans.data?.length ?? 0) > 0 ? "/topology" : "/connect"} replace />;
+}
 
 export default function App() {
   const info = useApi<Info>("/api/v1/info");
@@ -43,10 +52,11 @@ export default function App() {
       </nav>
       <main>
         <Routes>
-          <Route path="/" element={<Navigate to="/topology" replace />} />
+          <Route path="/" element={<Home demo={info.data?.demo} ready={info.data !== undefined} />} />
+          <Route path="/connect" element={<Connect />} />
           <Route path="/topology" element={<Topology />} />
           <Route path="/diagnostics" element={<Diagnostics />} />
-          {screens.slice(1, -1).map((s) => (
+          {screens.slice(2, -1).map((s) => (
             <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
           ))}
           <Route path="*" element={<Navigate to="/topology" replace />} />

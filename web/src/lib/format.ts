@@ -15,3 +15,10 @@ export function roleLabel(role: string): string {
 export function plural(n: number, one: string, many = one + "s"): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** Whether a permission-set name looks read-only (mirrors the engine's recommendation). */
+export function looksReadOnly(role: string): boolean {
+  const r = role.toLowerCase().replace(/[-_ ]/g, "");
+  if (["admin", "poweruser", "developer", "write", "full", "owner", "billing"].some((b) => r.includes(b))) return false;
+  return ["readonly", "viewonly", "viewer", "audit", "read", "view"].some((k) => r.includes(k));
+}

@@ -26,3 +26,12 @@ th { color:var(--muted); font-weight:600; font-size:12px; text-transform:upperca
 .diag .big { font-size:22px; line-height:1.35; margin:6px 0; }
 .diag .issue { background:var(--card); border:1px solid var(--line); border-left:6px solid var(--bad); border-radius:8px; padding:10px 14px; margin:14px 0; }
 .diag .issue .msg { font-size:18px; margin:4px 0; word-break:break-word; }
+.form { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin:8px 0; }
+.form label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:260px; }
+input:not([type=checkbox]), select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; }
+button, a.button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; cursor:pointer; text-decoration:none; display:inline-block; }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.code { font:700 40px/1.2 ui-monospace,monospace; letter-spacing:.12em; margin:4px 0; }
+.big { font-size:16px; } .pill.ok { border-color:#1a7f37; color:#1a7f37; }

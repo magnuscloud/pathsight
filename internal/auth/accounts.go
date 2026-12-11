@@ -153,3 +153,22 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+// LooksReadOnly reports whether a permission set name suggests read-only
+// access (ReadOnlyAccess, ViewOnlyAccess, SecurityAudit, NetworkViewer...).
+// Names are chosen by each organisation, so this only recommends: the person
+// still picks the role.
+func LooksReadOnly(role string) bool {
+	r := strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(role))
+	for _, bad := range []string{"admin", "poweruser", "developer", "write", "full", "owner", "billing"} {
+		if strings.Contains(r, bad) {
+			return false
+		}
+	}
+	for _, ok := range []string{"readonly", "viewonly", "viewer", "audit", "read", "view"} {
+		if strings.Contains(r, ok) {
+			return true
+		}
+	}
+	return false
+}

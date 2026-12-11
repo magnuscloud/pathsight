@@ -8,13 +8,13 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/spf13/cobra"
 
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/collect"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
+	"github.com/magnuscloud/pathsight/internal/runscan"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 )
 
@@ -42,53 +42,13 @@ as skipped; a skipped check is never reported as passed.`,
 			if len(st.Accounts) == 0 {
 				return fmt.Errorf("no accounts yet: run `pathsight login` or `pathsight sts` first")
 			}
-			hints := auth.LoadWayfinder()
-			if len(regions) == 0 {
-				regions = st.Regions
-				if hints != nil && len(hints.Regions) > 0 {
-					regions = hints.Regions
-				}
-			}
-			pinned := map[string]string{}
-			var onprem []model.OnPremSite
-			client := ""
-			if hints != nil {
-				client = hints.Client
-				for id, a := range hints.Accounts {
-					if a.PathSightRole != "" {
-						pinned[id] = a.PathSightRole
-					}
-				}
-				for _, s := range hints.OnPrem {
-					onprem = append(onprem, model.OnPremSite{Name: s.Name, CIDRs: s.CIDRs, DNSServers: s.DNSServers, DNSDomains: s.DNSDomains, Source: "client-file"})
-				}
-			}
-			if name == "" {
-				name = client
-			}
-			if name == "" {
-				name = "estate"
-			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			out := cmd.OutOrStdout()
 			start := time.Now()
-			opts := collect.Options{
-				Name: name, Client: client, Accounts: st.Accounts, Regions: regions, Clients: collect.SDK{},
-				PinnedRoles: pinned, OnPrem: onprem,
-				Config: func(a auth.Account, region string) aws.Config {
-					cfg := auth.AccountConfig(region, e.auth.Provider(e.paths, st.SSO, a))
-					cfg.RetryMaxAttempts = 8
-					return cfg
-				},
-				Progress: func(p collect.Progress) { fmt.Fprintf(out, "  %d/%d accounts read (%s)\n", p.Done, p.Total, p.Account) },
-			}
 			fmt.Fprintf(out, "Scanning %d accounts (read-only)...\n", countScannable(st.Accounts))
-			est, err := collect.Scan(ctx, opts)
-			if err != nil {
-				return err
-			}
-			id, err := snapshot.NewStore(e.paths).Save(est)
+			id, est, err := runscan.Run(ctx, e.paths, e.auth, st, runscan.Options{Name: name, Regions: regions,
+				Progress: func(p collect.Progress) { fmt.Fprintf(out, "  %d/%d accounts read (%s)\n", p.Done, p.Total, p.Account) }})
 			if err != nil {
 				return err
 			}
@@ -110,7 +70,7 @@ as skipped; a skipped check is never reported as passed.`,
 func countScannable(as []auth.Account) int {
 	n := 0
 	for _, a := range as {
-		if !a.Skip {
+		if !a.Skip && a.Role != "" {
 			n++
 		}
 	}

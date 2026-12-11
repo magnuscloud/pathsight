@@ -100,3 +100,26 @@ export interface Diagnostics {
   errors: number;
   issues: Issue[];
 }
+
+export interface SetupAccount {
+  id: string;
+  name: string;
+  email?: string;
+  roles: string[];
+  role: string;
+  selected: boolean;
+  recommended?: string;
+  readOnly: boolean;
+  auth?: string;
+}
+
+export interface SetupStatus {
+  sso: { startUrl: string; region: string };
+  hint?: { startUrl: string; region: string };
+  signIn: "none" | "valid" | "renewable" | "expired";
+  expiresAt?: string;
+  login: { active: boolean; userCode?: string; url?: string; expiresAt?: string; error?: string };
+  accounts: SetupAccount[];
+  selected: number;
+  scan: { running: boolean; done: number; total: number; account?: string; error?: string; scanId?: string };
+}

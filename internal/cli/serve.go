@@ -18,6 +18,7 @@ import (
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/demo"
 	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 	"github.com/magnuscloud/pathsight/web"
 )
@@ -116,6 +117,13 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	}
 	srv := api.New(src, web.FS(), log, useDemo)
 	srv.Redact = redactAll
+	if !useDemo {
+		mgr, err := setup.New(paths)
+		if err != nil {
+			return err
+		}
+		srv.Setup = mgr.Handler()
+	}
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

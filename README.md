@@ -16,6 +16,10 @@ The demo is a Contoso-style estate with deliberate flaws (single-location Direct
 
 ## Scan a real estate
 
+**In the UI:** run `node pathsight.cjs ui`, open **Connect AWS**, enter your SSO start URL and the Identity Center region (prefilled from a Wayfinder client file if you have one), and approve the code in your browser. PathSight then lists every account you can reach and the roles (permission sets) you have in each. Accounts with a read-only-looking role (ReadOnlyAccess, ViewOnlyAccess, SecurityAudit, ...) are ticked for you; you can change the role per account, and a role that may allow changes is flagged. Press **Scan** to read the chosen accounts.
+
+**From the terminal:**
+
 ```sh
 pathsight login --start-url https://my-org.awsapps.com/start --region eu-west-1   # SSO device flow
 pathsight sts                       # or paste temporary credentials for one account

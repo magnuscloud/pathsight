@@ -12,11 +12,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/magnuscloud/pathsight/internal/diag"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
+	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 	"github.com/magnuscloud/pathsight/internal/version"
 )
@@ -40,6 +42,10 @@ type Server struct {
 	AllowAnyHost bool
 	// Redact makes every response redacted, whatever the request asks.
 	Redact bool
+	// Setup serves the local Connect AWS API (sign in, choose accounts and
+	// roles, scan). It is the only thing that accepts POST, and only from this
+	// machine's own UI: see guardSetup.
+	Setup http.Handler
 }
 
 // New returns a server. ui may be nil when the UI is not built.
@@ -56,6 +62,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
+	if s.Setup != nil {
+		mux.Handle(setup.Prefix, s.guardSetup(s.Setup))
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, errors.New("unknown API endpoint"))
 	})
@@ -106,10 +115,42 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 // readOnly rejects every method that could change state.
 func (s *Server) readOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && s.Setup != nil && strings.HasPrefix(r.URL.Path, setup.Prefix) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeError(w, http.StatusMethodNotAllowed, errors.New("PathSight is read-only"))
 			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// guardSetup protects the one writing API. A web page on another site must not
+// be able to make the browser sign in, change roles or start a scan: besides
+// the loopback Host check, a POST needs the X-PathSight header (which a
+// cross-site form cannot set and a cross-origin fetch needs a preflight for)
+// and, when the browser sends an Origin, it must be this server's own.
+func (s *Server) guardSetup(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if r.Header.Get("X-PathSight") != "1" {
+				writeError(w, http.StatusForbidden, errors.New("missing X-PathSight header"))
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" {
+				u, err := url.Parse(o)
+				if err != nil || u.Host != r.Host {
+					writeError(w, http.StatusForbidden, errors.New("cross-origin request refused"))
+					return
+				}
+			}
+			if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "application/json") {
+				writeError(w, http.StatusUnsupportedMediaType, errors.New("JSON only"))
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

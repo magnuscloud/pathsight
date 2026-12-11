@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { plural, roleLabel } from "../lib/format";
 import type { Estate, Summary } from "../lib/types";
 import { useApi } from "../lib/useApi";
@@ -13,7 +14,7 @@ export default function Topology() {
     return (
       <section>
         <h1>Topology</h1>
-        <p className="notice">{summary.error ?? estate.error ?? "No scan loaded."}</p>
+        <p className="notice">{summary.error ?? estate.error ?? "No scan loaded."} <Link to="/connect">Connect AWS</Link> to sign in and scan.</p>
       </section>
     );
   }

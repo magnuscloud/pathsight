@@ -13,3 +13,11 @@ describe("format", () => {
     expect(plural(0, "policy", "policies")).toBe("0 policies");
   });
 });
+
+import { looksReadOnly } from "./format";
+describe("looksReadOnly", () => {
+  it("recommends read-only names and refuses write-capable ones", () => {
+    for (const r of ["ReadOnlyAccess", "ViewOnlyAccess", "SecurityAudit", "NetworkViewer"]) expect(looksReadOnly(r)).toBe(true);
+    for (const r of ["AdministratorAccess", "PowerUserAccess", "DeveloperAccess", ""]) expect(looksReadOnly(r)).toBe(false);
+  });
+});

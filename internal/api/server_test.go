@@ -107,3 +107,48 @@ func TestRedactQueryAndServerFlag(t *testing.T) {
 		t.Errorf("--redact must redact everything the server returns:\n%s", body)
 	}
 }
+
+func setupServer() http.Handler {
+	srv := New(demoSource{demo.Estate()}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), false)
+	srv.Setup = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"ok":true}`)) })
+	return srv.Handler()
+}
+
+func post(h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", path, strings.NewReader("{}"))
+	r.Host = "127.0.0.1:9200"
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// The Connect AWS API is the only thing that accepts POST, and only from this
+// server's own page: a site open in the same browser must not be able to
+// sign in, change roles or start a scan.
+func TestSetupAPIGuards(t *testing.T) {
+	h := setupServer()
+	const p = "/api/v1/setup/scan"
+	if w := post(h, p, nil); w.Code != http.StatusForbidden {
+		t.Errorf("no X-PathSight header: %d, want 403", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
+		t.Errorf("cross-origin: %d, want 403", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Content-Type": "text/plain"}); w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("non-JSON: %d, want 415", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Origin": "http://127.0.0.1:9200"}); w.Code != 200 {
+		t.Errorf("same-origin UI call: %d, want 200", w.Code)
+	}
+	if w := post(h, "/api/v1/estate", map[string]string{"X-PathSight": "1"}); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST outside the setup API: %d, want 405", w.Code)
+	}
+	// No setup API at all in demo mode.
+	if w := post(newTestServer(demoSource{demo.Estate()}), p, map[string]string{"X-PathSight": "1"}); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("demo mode POST: %d, want 405", w.Code)
+	}
+}
