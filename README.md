@@ -1,0 +1,72 @@
+# PathSight – Network & DNS Intelligence
+
+PathSight maps how traffic and DNS queries flow between the accounts of an AWS hub-and-spoke estate and on-prem. It is **strictly read-only**: it only makes `Describe`, `List`, `Get` and `Search` calls, its local API rejects everything but `GET`, and it never sends a packet. Paths are *calculated* from saved configuration.
+
+It is a sibling of [Wayfinder](https://github.com/magnuscloud/wayfinder) and [Kurix](https://github.com/magnuscloud/kurix): local-first, a Go engine with a React UI embedded via `go:embed`, a `pathsight.cjs` launcher, AWS SSO device flow, isolated per-user config, a demo estate and tests that never call AWS.
+
+## Try it
+
+```sh
+node pathsight.cjs ui --demo     # builds on first run (needs Go 1.24+ and Node 18+), opens http://127.0.0.1:9200
+# or
+make build && ./bin/pathsight demo
+```
+
+The demo is a Contoso-style estate with deliberate flaws (single-location Direct Connect LAG, a BGP session that is down, a firewall endpoint missing in one AZ, appliance mode off, a spoke without the on-prem DNS rule, overlapping CIDRs, a leaky TGW propagation, an account that could not be read).
+
+## Scan a real estate
+
+```sh
+pathsight login --start-url https://my-org.awsapps.com/start --region eu-west-1   # SSO device flow
+pathsight sts                       # or paste temporary credentials for one account
+pathsight accounts                  # what can be scanned; --skip / --include to choose
+pathsight scan                      # read-only; saves ~/.pathsight/scans/<time>-<name>.json
+pathsight serve                     # the local UI on http://127.0.0.1:9200
+```
+
+- Wayfinder client files (`~/.wayfinder/clients/*.yaml`) are reused for the SSO portal and roles. An optional `pathsight:` block adds regions, on-prem sites and hub/spoke overrides:
+
+  ```yaml
+  pathsight:
+    regions: [eu-west-1, eu-central-1]
+    onprem:
+      - name: HQ
+        cidrs: [10.0.0.0/16]
+        dns_servers: [10.0.0.53]
+        dns_domains: [corp.example.com]
+  accounts:
+    - { name: net-hub, id: "111111111111", role: ReadOnly, pathsight_role: hub }
+  ```
+- The role is chosen per account; read-only permission sets are preferred. [`deploy/iam/pathsight-readonly.json`](deploy/iam/pathsight-readonly.json) is the narrow policy that covers every call (generated from the code by `deploy/iam/gen.py`, so it cannot drift).
+- A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
+- Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
+
+## What is in the MVP (milestone 1 of the plan)
+
+| Done | Next milestones |
+| --- | --- |
+| Scaffold, CLI, launcher, CI | Path Analyzer: route walk with longest-prefix match, forward and return paths, asymmetry, "calculated" label |
+| SSO / STS sign-in, Wayfinder client files | The five flow types (cloud→on-prem, on-prem→cloud, internet ingress/egress, cross-account) |
+| Multi-account, multi-region discovery (6×6 worker pool, partial results) | DNS resolver: which rule or zone answers a name from a VPC |
+| One typed graph: VPC core, Transit Gateway (attachments, route tables, associations, propagations, routes, prefix lists, RAM, peering), Direct Connect (links, LAGs, VIFs + BGP, DX gateways, allowed prefixes, proposals), VPN, Network Firewall, load balancers, CloudFront, Route 53 and Resolver | Findings engine (versioned rules) |
+| Hub / spoke role detection with overrides, on-prem boundaries derived from BGP | Topology map (Cytoscape), Hybrid and DNS screens |
+| Snapshots, read-only API, UI shell with the estate overview | Markdown / PDF reports, Connect-AWS setup page in the UI |
+| Demo estate, tests with AWS fakes | |
+
+Out of the MVP: Cloud WAN, security groups, NACLs, firewall rule evaluation, any write call (including Reachability Analyzer and FIS).
+
+## Layout
+
+```
+cmd/pathsight        the binary
+internal/auth        SSO device flow, STS paste, accounts, Wayfinder client files (shared with Kurix)
+internal/model       the graph: one Estate of typed resources (provider field on every Ref)
+internal/collect     read-only AWS collectors, scan orchestrator, finalize (dedupe, roles, on-prem)
+internal/demo        the demo estate
+internal/snapshot    saved scans
+internal/api         read-only HTTP API + embedded UI
+internal/cli         cobra commands
+web/                 React + Vite + TypeScript UI
+```
+
+`make help` lists the build and test targets.

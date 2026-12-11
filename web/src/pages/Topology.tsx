@@ -1,0 +1,93 @@
+import { plural, roleLabel } from "../lib/format";
+import type { Estate, Summary } from "../lib/types";
+import { useApi } from "../lib/useApi";
+
+export default function Topology() {
+  const summary = useApi<Summary>("/api/v1/summary");
+  const estate = useApi<Estate>("/api/v1/estate");
+
+  if (summary.loading || estate.loading) return <p className="muted">Loading…</p>;
+  if (summary.error || !summary.data || !estate.data) {
+    return (
+      <section>
+        <h1>Topology</h1>
+        <p className="notice">{summary.error ?? estate.error ?? "No scan loaded."}</p>
+      </section>
+    );
+  }
+  const s = summary.data;
+  const e = estate.data;
+  const cards: [string, string][] = [
+    ["accounts", "Accounts"], ["vpcs", "VPCs"], ["transitGateways", "Transit Gateways"], ["tgwAttachments", "TGW attachments"],
+    ["dxConnections", "Direct Connect links"], ["firewalls", "Network Firewalls"], ["resolverRules", "Resolver rules"], ["hostedZones", "Hosted zones"],
+  ];
+  return (
+    <section>
+      <h1>Topology</h1>
+      <p className="muted">
+        {s.name} · scanned {new Date(s.scannedAt).toLocaleString()} · {s.regions.join(", ")}
+      </p>
+      <div className="cards">
+        {cards.map(([k, label]) => (
+          <div className="card" key={k}>
+            <b>{s.counts[k] ?? 0}</b>
+            <span>{label}</span>
+          </div>
+        ))}
+      </div>
+
+      {(s.skipped > 0 || s.unscannedAccounts > 0) && (
+        <p className="notice warn">
+          {plural(s.skipped, "call")} could not be read
+          {s.unscannedAccounts > 0 && ` and ${plural(s.unscannedAccounts, "account")} could not be scanned`}. Skipped checks are never shown as passed.
+        </p>
+      )}
+
+      <h2>Accounts</h2>
+      <table>
+        <thead>
+          <tr><th>Name</th><th>ID</th><th>Role</th><th>Why</th><th>Scanned</th></tr>
+        </thead>
+        <tbody>
+          {e.accounts.map((a) => (
+            <tr key={a.id}>
+              <td>{a.name}</td>
+              <td className="mono">{a.id}</td>
+              <td>{roleLabel(a.role)}{a.pinned && " (set in client file)"}</td>
+              <td className="muted">{a.reasons?.[0] ?? ""}</td>
+              <td>{a.scanned ? "yes" : <span className="bad">skipped</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {s.onPrem.length > 0 && (
+        <>
+          <h2>On-prem boundaries</h2>
+          <table>
+            <thead><tr><th>Site</th><th>CIDRs</th><th>Source</th></tr></thead>
+            <tbody>
+              {s.onPrem.map((o) => (
+                <tr key={o.name}><td>{o.name}</td><td className="mono">{o.cidrs.join(", ")}</td><td>{o.source}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {e.skipped && e.skipped.length > 0 && (
+        <>
+          <h2>Skipped</h2>
+          <table>
+            <thead><tr><th>Account</th><th>Service</th><th>Call</th><th>Reason</th></tr></thead>
+            <tbody>
+              {e.skipped.map((k, i) => (
+                <tr key={i}><td className="mono">{k.account}</td><td>{k.service}</td><td>{k.call}</td><td className="muted">{k.error}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}

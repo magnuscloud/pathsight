@@ -1,0 +1,146 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/magnuscloud/pathsight/internal/api"
+	"github.com/magnuscloud/pathsight/internal/auth"
+	"github.com/magnuscloud/pathsight/internal/demo"
+	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/web"
+)
+
+const defaultAddr = "127.0.0.1:9200"
+
+// source serves the demo estate or saved scans.
+type source struct {
+	store snapshot.Store
+	demo  *model.Estate // non-nil in demo mode
+}
+
+func (s source) Estate(id string) (*model.Estate, string, error) {
+	if s.demo != nil {
+		return s.demo, "demo", nil
+	}
+	if id == "" {
+		return s.store.Latest()
+	}
+	e, err := s.store.Load(id)
+	return e, id, err
+}
+
+func (s source) Scans() ([]snapshot.Info, error) {
+	if s.demo != nil {
+		return []snapshot.Info{{ID: "demo", Name: s.demo.Name, ScannedAt: s.demo.ScannedAt, Accounts: len(s.demo.Accounts), Skipped: len(s.demo.Skipped), Demo: true}}, nil
+	}
+	return s.store.List()
+}
+
+func newServeCommand() *cobra.Command {
+	var addr string
+	var useDemo, noOpen, verbose bool
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the read-only API and web UI on this machine",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return serve(cmd, addr, useDemo, noOpen, verbose)
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on (loopback only unless --allow-remote)")
+	cmd.Flags().BoolVar(&useDemo, "demo", false, "serve the built-in demo estate; no AWS access needed")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "log every API request")
+	return cmd
+}
+
+func newDemoCommand() *cobra.Command {
+	var addr string
+	var noOpen bool
+	cmd := &cobra.Command{
+		Use:   "demo",
+		Short: "Serve the demo hub-and-spoke estate (same as serve --demo)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return serve(cmd, addr, true, noOpen, false)
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
+	return cmd
+}
+
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose bool) error {
+	// Topology data is sensitive: refuse to listen beyond this machine.
+	if !isLoopbackAddr(addr) {
+		return fmt.Errorf("refusing to listen on %q: PathSight serves network topology and only listens on loopback (127.0.0.1, ::1 or localhost)", addr)
+	}
+	level := slog.LevelWarn
+	if verbose {
+		level = slog.LevelInfo
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	paths, err := auth.DefaultPaths()
+	if err != nil {
+		return err
+	}
+	src := source{store: snapshot.NewStore(paths)}
+	if useDemo {
+		src.demo = demo.Estate()
+	}
+	srv := api.New(src, web.FS(), log, useDemo)
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	url := "http://" + ln.Addr().String()
+	out := cmd.OutOrStdout()
+	if useDemo {
+		fmt.Fprintln(out, "PathSight demo estate (no AWS calls are made)")
+	}
+	fmt.Fprintf(out, "PathSight is running at %s (read-only; Ctrl+C to stop)\n", url)
+	if !noOpen {
+		openBrowser(url)
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- hs.Serve(ln) }()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return hs.Shutdown(sctx)
+	}
+	return nil
+}

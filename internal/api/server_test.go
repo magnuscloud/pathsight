@@ -1,0 +1,95 @@
+package api
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/magnuscloud/pathsight/internal/demo"
+	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/snapshot"
+)
+
+type demoSource struct{ e *model.Estate }
+
+func (d demoSource) Estate(string) (*model.Estate, string, error) { return d.e, "demo", nil }
+func (d demoSource) Scans() ([]snapshot.Info, error)              { return nil, nil }
+
+type emptySource struct{}
+
+func (emptySource) Estate(string) (*model.Estate, string, error) {
+	return nil, "", snapshot.ErrNotFound
+}
+func (emptySource) Scans() ([]snapshot.Info, error) { return nil, nil }
+
+func do(h http.Handler, method, target, host string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, target, nil)
+	r.Host = host
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func newTestServer(src Source) http.Handler {
+	ui := fstest.MapFS{"index.html": {Data: []byte("<html>ui</html>")}}
+	return New(src, ui, slog.New(slog.NewTextHandler(io.Discard, nil)), true).Handler()
+}
+
+func TestOnlyGETAndHEAD(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	for _, m := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		if w := do(h, m, "/api/v1/estate", "127.0.0.1:9200"); w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: got %d, want 405", m, w.Code)
+		}
+	}
+	if w := do(h, "GET", "/api/v1/estate", "127.0.0.1:9200"); w.Code != 200 {
+		t.Errorf("GET: got %d", w.Code)
+	}
+}
+
+func TestRefusesNonLoopbackHost(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	for _, host := range []string{"evil.example.com", "evil.example.com:9200", "10.0.0.5:9200"} {
+		if w := do(h, "GET", "/api/v1/estate", host); w.Code != http.StatusForbidden {
+			t.Errorf("host %s: got %d, want 403 (DNS rebinding guard)", host, w.Code)
+		}
+	}
+	for _, host := range []string{"localhost:9200", "127.0.0.1:9200", "[::1]:9200"} {
+		if w := do(h, "GET", "/healthz", host); w.Code != 200 {
+			t.Errorf("host %s: got %d, want 200", host, w.Code)
+		}
+	}
+}
+
+func TestSummaryAndEstate(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	w := do(h, "GET", "/api/v1/summary", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"transitGateways":2`) || !strings.Contains(w.Body.String(), `"hubs":["111111111111"]`) {
+		t.Errorf("summary: %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Scan-Id") != "demo" {
+		t.Error("the response should say which scan it came from")
+	}
+}
+
+func TestNoScanYetIsAHelpfulNotFound(t *testing.T) {
+	h := newTestServer(emptySource{})
+	w := do(h, "GET", "/api/v1/estate", "localhost")
+	if w.Code != 404 || !strings.Contains(w.Body.String(), "pathsight scan") {
+		t.Errorf("got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUIFallsBackToAppShellAndUnknownAPIIs404(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	if w := do(h, "GET", "/path-analyzer", "localhost"); w.Code != 200 || !strings.Contains(w.Body.String(), "ui") {
+		t.Errorf("client route: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(h, "GET", "/api/v1/nope", "localhost"); w.Code != 404 {
+		t.Errorf("unknown API: %d", w.Code)
+	}
+}

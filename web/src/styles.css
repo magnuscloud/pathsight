@@ -1,0 +1,24 @@
+:root { color-scheme: light dark; --bg:#f6f8fa; --fg:#14232e; --muted:#5b6b78; --card:#fff; --line:#d8e0e6; --accent:#0b6aa2; --bad:#b42318; --warn:#fff4d6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0f1a22; --fg:#e6eef3; --muted:#9bb0bf; --card:#16242e; --line:#27394680; --accent:#58b4ea; --bad:#ff8a80; --warn:#3a2f10; } }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+.shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+.side { display:flex; flex-direction:column; gap:2px; padding:16px 12px; border-right:1px solid var(--line); }
+.side a { padding:8px 10px; border-radius:6px; color:inherit; text-decoration:none; }
+.side a.active { background:var(--accent); color:#fff; }
+.brand { display:flex; flex-direction:column; margin-bottom:16px; }
+.brand span { color:var(--muted); font-size:12px; }
+.foot { margin-top:auto; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.pill { border:1px solid var(--line); border-radius:99px; padding:1px 8px; font-size:12px; }
+.pill.demo { border-color:var(--accent); color:var(--accent); }
+main { padding:24px 32px; max-width:1200px; }
+h1 { margin:0 0 4px; } h2 { margin-top:28px; }
+.muted { color:var(--muted); } .mono { font-family:ui-monospace,monospace; font-size:12.5px; } .bad { color:var(--bad); font-weight:600; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin:16px 0; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; display:flex; flex-direction:column; }
+.card b { font-size:24px; }
+.notice { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 14px; }
+.notice.warn { background:var(--warn); }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }

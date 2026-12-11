@@ -1,0 +1,188 @@
+// Package api is PathSight's read-only HTTP API and the embedded web UI. It
+// serves one estate (a saved scan or the demo estate) and never changes
+// anything: every method but GET and HEAD is rejected, and the server only
+// answers requests addressed to a loopback host so a web page on another
+// site cannot read the topology through DNS rebinding.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/version"
+)
+
+// Source provides estates to serve.
+type Source interface {
+	// Estate returns the estate for a scan id; an empty id means the default one.
+	Estate(id string) (*model.Estate, string, error)
+	// Scans lists the saved scans.
+	Scans() ([]snapshot.Info, error)
+}
+
+// Server is the HTTP API.
+type Server struct {
+	src  Source
+	ui   fs.FS
+	log  *slog.Logger
+	demo bool
+	// AllowAnyHost turns off the loopback Host check (for a container with a
+	// deliberate bind address).
+	AllowAnyHost bool
+}
+
+// New returns a server. ui may be nil when the UI is not built.
+func New(src Source, ui fs.FS, log *slog.Logger, demo bool) *Server {
+	return &Server{src: src, ui: ui, log: log, demo: demo}
+}
+
+// Handler returns the full handler: routes, guards and the UI.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /api/v1/info", s.info)
+	mux.HandleFunc("GET /api/v1/scans", s.scans)
+	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
+	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, errors.New("unknown API endpoint"))
+	})
+	mux.Handle("/", s.uiHandler())
+	return s.logRequests(s.loopbackHost(s.readOnly(securityHeaders(mux))))
+}
+
+func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": "PathSight – Network & DNS Intelligence", "version": version.Version, "commit": version.Commit,
+		"readOnly": true, "demo": s.demo,
+	})
+}
+
+func (s *Server) scans(w http.ResponseWriter, _ *http.Request) {
+	list, err := s.src.Scans()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if list == nil {
+		list = []snapshot.Info{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// estate serves a view of the estate chosen by ?scan=<id>.
+func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		e, id, err := s.src.Estate(r.URL.Query().Get("scan"))
+		switch {
+		case errors.Is(err, snapshot.ErrNotFound):
+			writeError(w, http.StatusNotFound, errors.New("no scan yet: run `pathsight scan`, or start with `pathsight demo`"))
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, err)
+		default:
+			w.Header().Set("X-Scan-Id", id)
+			writeJSON(w, http.StatusOK, view(e))
+		}
+	}
+}
+
+// readOnly rejects every method that could change state.
+func (s *Server) readOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, http.StatusMethodNotAllowed, errors.New("PathSight is read-only"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// loopbackHost answers only requests addressed to localhost or a loopback IP.
+func (s *Server) loopbackHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.AllowAnyHost && !isLoopbackHost(r.Host) {
+			writeError(w, http.StatusForbidden, errors.New("PathSight only answers on localhost"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			s.log.Info("request", "method", r.Method, "path", r.URL.Path)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) uiHandler() http.Handler {
+	if s.ui == nil {
+		return http.HandlerFunc(noUI)
+	}
+	if _, err := fs.Stat(s.ui, "index.html"); err != nil {
+		return http.HandlerFunc(noUI)
+	}
+	files := http.FileServerFS(s.ui)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if _, err := fs.Stat(s.ui, p); err != nil { // client-side route: serve the app shell
+				r2 := r.Clone(r.Context())
+				r2.URL.Path = "/"
+				files.ServeHTTP(w, r2)
+				return
+			}
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+func noUI(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte("The PathSight UI is not built in this binary. Run `make build`, or use the API at /api/v1/.\n"))
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
