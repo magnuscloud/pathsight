@@ -2,6 +2,10 @@ package collect
 
 import (
 	"context"
+	"errors"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -193,4 +197,58 @@ func TestFileCacheRejectsBadIDsAndSurvivesJunk(t *testing.T) {
 	if err := fc.Forget("123456789012"); err != nil {
 		t.Error(err)
 	}
+}
+
+// Rescan must replace the cached data; but a rescan that cannot sign in must
+// not wipe what was read before.
+func TestRescanReplacesDataAndAFailedRescanKeepsTheEarlierScan(t *testing.T) {
+	cl, o, fc := cacheFixture(t)
+	ctx := context.Background()
+	e1, _ := Scan(ctx, o)
+	if len(e1.VPCs) != 1 {
+		t.Fatalf("setup: %d VPCs", len(e1.VPCs))
+	}
+
+	// The spoke's VPC changes in AWS; Rescan must show the new state.
+	cl.ec2["222222222222"] = changedSpoke{}
+	o.Only = []string{"222222222222"}
+	e2, _ := Scan(ctx, o)
+	if len(e2.VPCs) != 1 || e2.VPCs[0].ID != "vpc-new" {
+		t.Errorf("rescan did not replace the cached data: %+v", e2.VPCs)
+	}
+	if c, _ := fc.Load("222222222222"); c == nil || c.Fragment.VPCs[0].ID != "vpc-new" {
+		t.Error("the cache file still has the old data")
+	}
+
+	// Now sign-in fails for that account: keep the earlier data, flag it as failed.
+	o.Config = func(a auth.Account, region string) aws.Config {
+		c := cfgFor(a, region)
+		if a.ID == "222222222222" {
+			c.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+				return aws.Credentials{}, errors.New("SSO session expired")
+			})
+		}
+		return c
+	}
+	for i := 0; i < 2; i++ { // twice: a second failure must not lose the data either
+		e3, _ := Scan(ctx, o)
+		var a model.Account
+		for _, x := range e3.Accounts {
+			if x.ID == "222222222222" {
+				a = x
+			}
+		}
+		if a.Status != model.StatusFailed || !a.Scanned || !strings.Contains(a.LastError, "rescan failed") {
+			t.Errorf("round %d: account %+v", i, a)
+		}
+		if len(e3.VPCs) != 1 || e3.VPCs[0].ID != "vpc-new" {
+			t.Errorf("round %d: the earlier data was lost: %+v", i, e3.VPCs)
+		}
+	}
+}
+
+type changedSpoke struct{ spokeEC2 }
+
+func (changedSpoke) DescribeVpcs(context.Context, *ec2.DescribeVpcsInput, ...func(*ec2.Options)) (*ec2.DescribeVpcsOutput, error) {
+	return &ec2.DescribeVpcsOutput{Vpcs: []ec2types.Vpc{{VpcId: aws.String("vpc-new"), CidrBlock: aws.String("10.99.0.0/16")}}}, nil
 }

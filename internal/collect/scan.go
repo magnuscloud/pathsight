@@ -104,13 +104,22 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 				entry = &CachedAccount{Schema: model.SchemaVersion, ID: a.ID, Name: a.Name, Role: a.Role, Regions: o.Regions,
 					ScannedAt: now().UTC(), Status: status, Skips: len(frag.Skipped), Error: msg, Fragment: frag}
 				entry.Fragment.Regions = regions
+				// A rescan replaces the cached data, except when the account could not be
+				// read at all (sign-in expired, network down): then keep what we had, say
+				// the rescan failed, and try again next time.
+				if status == model.StatusFailed && o.Cache != nil {
+					if prev, err := o.Cache.Load(a.ID); err == nil && prev.usable(a, o.Regions, now(), 0) && (prev.Status != model.StatusFailed || prev.Kept) {
+						entry = &CachedAccount{Schema: prev.Schema, ID: prev.ID, Name: a.Name, Role: prev.Role, Regions: prev.Regions, ScannedAt: prev.ScannedAt,
+							Status: model.StatusFailed, Skips: prev.Skips, Error: "rescan failed, showing the earlier scan: " + msg, Fragment: prev.Fragment, Kept: true}
+					}
+				}
 				if ctx.Err() == nil && o.Cache != nil {
 					_ = o.Cache.Save(entry) // a failed cache write only costs a rescan next time
 				}
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			acct := model.Account{ID: a.ID, Name: a.Name, Scanned: entry.Status != model.StatusFailed, Status: entry.Status, Source: model.SourceLive,
+			acct := model.Account{ID: a.ID, Name: a.Name, Scanned: entry.Status != model.StatusFailed || entry.Kept, Status: entry.Status, Source: model.SourceLive,
 				ScannedAt: entry.ScannedAt, Skips: entry.Skips, LastError: entry.Error}
 			if cached {
 				acct.Source = model.SourceCache
