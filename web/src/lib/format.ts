@@ -22,3 +22,18 @@ export function looksReadOnly(role: string): boolean {
   if (["admin", "poweruser", "developer", "write", "full", "owner", "billing"].some((b) => r.includes(b))) return false;
   return ["readonly", "viewonly", "viewer", "audit", "read", "view"].some((k) => r.includes(k));
 }
+
+/** "3 h ago", "2 days ago": how long ago an ISO time was. */
+export function ago(iso?: string, now: number = Date.now()): string {
+  if (!iso) return "never";
+  const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 48 * 3600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+/** Whether the next scan has to read this account again (default rules). */
+export function needsScan(cache?: { status: string; stale?: boolean }): boolean {
+  return !cache || cache.status !== "ok" || !!cache.stale;
+}

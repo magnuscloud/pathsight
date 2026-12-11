@@ -26,6 +26,17 @@ type Issue struct {
 	Regions  []string `json:"regions,omitempty"`
 }
 
+// AccountRow is one account's last scan result. Problem accounts sort first.
+type AccountRow struct {
+	Name      string `json:"name"`
+	ID        string `json:"id"`
+	Status    string `json:"status"` // ok, partial, failed
+	Source    string `json:"source"` // live or cache
+	ScannedAt string `json:"scannedAt,omitempty"`
+	Skips     int    `json:"skips"`
+	Error     string `json:"error,omitempty"`
+}
+
 // Report is the diagnostics screen.
 type Report struct {
 	Version   string         `json:"version"`
@@ -41,6 +52,10 @@ type Report struct {
 	Denied    int            `json:"denied"`
 	Errors    int            `json:"errors"`
 	Issues    []Issue        `json:"issues"`
+	// Accounts by scan result: how many are ok, partial, failed, and which were reused from the cache.
+	AccountStatus map[string]int `json:"accountStatus"`
+	Cached        int            `json:"cachedAccounts"`
+	AccountRows   []AccountRow   `json:"accountRows"`
 }
 
 // Build summarises an estate.
@@ -48,6 +63,22 @@ func Build(e *model.Estate) Report {
 	s := model.Summarize(e)
 	r := Report{Version: version.Version, Commit: version.Commit, Scan: e.Name, ScannedAt: s.ScannedAt, Redacted: e.Redacted, Demo: e.Demo,
 		Accounts: len(e.Accounts), Unscanned: s.Unscanned, Regions: len(e.Regions), Counts: s.Counts, Issues: []Issue{}}
+	r.AccountStatus = map[string]int{}
+	rank := map[string]int{model.StatusFailed: 0, model.StatusPartial: 1, model.StatusOK: 2, "": 3}
+	for _, a := range e.Accounts {
+		row := AccountRow{Name: a.Name, ID: a.ID, Status: a.Status, Source: a.Source, Skips: a.Skips, Error: a.LastError}
+		if !a.ScannedAt.IsZero() {
+			row.ScannedAt = a.ScannedAt.UTC().Format("2006-01-02T15:04:05Z")
+		}
+		if a.Status != "" {
+			r.AccountStatus[a.Status]++
+		}
+		if a.Source == model.SourceCache {
+			r.Cached++
+		}
+		r.AccountRows = append(r.AccountRows, row)
+	}
+	sort.SliceStable(r.AccountRows, func(i, j int) bool { return rank[r.AccountRows[i].Status] < rank[r.AccountRows[j].Status] })
 	type key struct{ service, call, code string }
 	byKey := map[key]*Issue{}
 	for _, k := range e.Skipped {
@@ -99,6 +130,13 @@ func (r Report) Text() string {
 	fmt.Fprintf(&b, "Accounts: %d (%d not scanned)  Regions: %d\n", r.Accounts, r.Unscanned, r.Regions)
 	fmt.Fprintf(&b, "Read: %d VPCs, %d TGWs, %d attachments, %d DX links, %d firewalls, %d zones\n",
 		r.Counts["vpcs"], r.Counts["transitGateways"], r.Counts["tgwAttachments"], r.Counts["dxConnections"], r.Counts["firewalls"], r.Counts["hostedZones"])
+	fmt.Fprintf(&b, "Accounts: %d ok, %d partial, %d failed (%d reused from cache)\n", r.AccountStatus[model.StatusOK], r.AccountStatus[model.StatusPartial], r.AccountStatus[model.StatusFailed], r.Cached)
+	for _, a := range r.AccountRows {
+		if a.Status == model.StatusOK || a.Status == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "  %-7s %s  %d skipped  %s\n", strings.ToUpper(a.Status), a.Name, a.Skips, a.Error)
+	}
 	fmt.Fprintf(&b, "Skipped: %d denied, %d errors\n", r.Denied, r.Errors)
 	for _, is := range r.Issues {
 		fmt.Fprintf(&b, "\n%s  %s  %s:%s  x%d  accounts=%s\n    %s: %s\n", is.Code, strings.ToUpper(is.Kind), is.Service, is.Call, is.Count, strings.Join(is.Accounts, ","), is.AWSCode, is.Message)

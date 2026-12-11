@@ -1,4 +1,4 @@
-import { plural } from "../lib/format";
+import { ago, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
 import type { Diagnostics as Report } from "../lib/types";
 import { useApi } from "../lib/useApi";
@@ -30,6 +30,17 @@ export default function Diagnostics() {
       <p className="big">
         Skipped: <b className={d.denied > 0 ? "bad" : ""}>{d.denied} denied</b> · <b className={d.errors > 0 ? "bad" : ""}>{d.errors} errors</b>
       </p>
+      <p className="big">
+        Accounts: {d.accountStatus.ok ?? 0} ok · <b className={(d.accountStatus.partial ?? 0) > 0 ? "bad" : ""}>{d.accountStatus.partial ?? 0} partial</b> ·{" "}
+        <b className={(d.accountStatus.failed ?? 0) > 0 ? "bad" : ""}>{d.accountStatus.failed ?? 0} failed</b> · {d.cachedAccounts} from cache
+      </p>
+      {d.accountRows.filter((a) => a.status !== "ok").map((a, i) => (
+        <div className="issue" key={a.id}>
+          <div className="big"><b>{a.status.toUpperCase()}</b> · {a.name} · {a.skips} not read · {ago(a.scannedAt)}</div>
+          <div className="msg">{a.error}</div>
+          <div className="muted mono">{a.id} #{i + 1}</div>
+        </div>
+      ))}
       {d.issues.length === 0 && <p className="big">Nothing was skipped.</p>}
       {d.issues.map((i) => (
         <div className="issue" key={i.code}>

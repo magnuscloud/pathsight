@@ -166,3 +166,14 @@ func TestDemoRoundTripsThroughJSON(t *testing.T) {
 		t.Errorf("round trip lost data: %d route tables, schema %d", len(back.TGWRouteTables), back.Schema)
 	}
 }
+
+func TestDemoShowsPerAccountScanStatus(t *testing.T) {
+	e := Estate()
+	got := map[string]string{}
+	for _, a := range e.Accounts {
+		got[a.ID] = a.Status + "/" + a.Source
+	}
+	if got[Hub] != "ok/live" || got[Data] != "ok/cache" || got[NonProd] != "partial/live" || got[Audit] != "failed/live" {
+		t.Errorf("per-account status: %v", got)
+	}
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/collect"
+	"github.com/magnuscloud/pathsight/internal/runscan"
 )
 
 type fakeOIDC struct{}
@@ -176,7 +177,8 @@ func TestScanRunsWithSavedChoicesAndReportsProgress(t *testing.T) {
 
 	release := make(chan struct{})
 	var gotAccounts []string
-	m.Scan = func(ctx context.Context, st *auth.State, p func(collect.Progress)) (string, error) {
+	m.Scan = func(ctx context.Context, st *auth.State, o runscan.Options) (string, error) {
+		p := o.Progress
 		for _, a := range st.Accounts {
 			if !a.Skip {
 				gotAccounts = append(gotAccounts, a.ID+":"+a.Role)
@@ -227,5 +229,47 @@ func TestLooksReadOnly(t *testing.T) {
 		if got := auth.LooksReadOnly(role); got != want {
 			t.Errorf("LooksReadOnly(%q) = %v, want %v", role, got, want)
 		}
+	}
+}
+
+func TestStatusShowsPerAccountScanResultAndScanOptionsReachTheScanner(t *testing.T) {
+	m := newManager(t)
+	h := m.Handler()
+	post(t, h, "login", loginReq{StartURL: "https://my-org.awsapps.com/start", Region: "eu-west-1"})
+	waitFor(t, "accounts", func() bool { return len(get(t, h).Accounts) == 3 })
+
+	fc := collect.FileCache{Dir: m.Paths.Cache}
+	now := time.Now().UTC()
+	for _, e := range []collect.CachedAccount{
+		{ID: "111111111111", Name: "net-hub", Role: "ReadOnlyAccess", Status: "ok", ScannedAt: now.Add(-3 * time.Hour)},
+		{ID: "333333333333", Name: "audit", Role: "OldRole", Status: "partial", Skips: 2, Error: "ec2:DescribeVpcs denied", ScannedAt: now},
+	} {
+		e.Schema = 1
+		if err := fc.Save(&e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	by := map[string]AccountView{}
+	for _, a := range get(t, h).Accounts {
+		by[a.ID] = a
+	}
+	if c := by["111111111111"].Cache; c == nil || c.Status != "ok" || c.Stale {
+		t.Errorf("hub cache: %+v", c)
+	}
+	if c := by["333333333333"].Cache; c == nil || c.Status != "partial" || c.Skips != 2 || !c.Stale {
+		t.Errorf("audit cache (role changed since): %+v", c)
+	}
+	if by["222222222222"].Cache != nil {
+		t.Error("an account never scanned has no cache entry")
+	}
+
+	var got runscan.Options
+	m.Scan = func(_ context.Context, _ *auth.State, o runscan.Options) (string, error) { got = o; return "s", nil }
+	b, _ := json.Marshal(scanReq{Force: true, Only: []string{"111111111111"}, MaxAgeDays: 2})
+	r := httptest.NewRequest("POST", Prefix+"scan", bytes.NewReader(b))
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	waitFor(t, "scan to finish", func() bool { return !get(t, h).Scan.Running && get(t, h).Scan.ScanID == "s" })
+	if !got.Force || len(got.Only) != 1 || got.MaxAge != 48*time.Hour {
+		t.Errorf("scan options: %+v", got)
 	}
 }

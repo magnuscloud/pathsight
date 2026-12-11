@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type Progress struct {
 	Done, Total int
 	Account     string
 	Region      string
+	Cached      bool // this account came from the cache; no AWS call was made
 }
 
 // Options say what to scan.
@@ -43,6 +45,18 @@ type Options struct {
 	OnPrem      []model.OnPremSite
 	Progress    func(Progress)
 	Now         func() time.Time
+
+	// Cache keeps what each account returned. With a cache, an account that
+	// was read completely (status ok) with the same role and regions is not
+	// scanned again; new, failed and partly read accounts are.
+	Cache AccountCache
+	// Force scans every account live, ignoring the cache.
+	Force bool
+	// Only, when not empty, scans exactly these accounts live and reuses the
+	// cache for the others whatever their status.
+	Only []string
+	// MaxAge, when above zero, treats older cache entries as stale.
+	MaxAge time.Duration
 }
 
 // Scan reads every account and region into one estate. It makes no write call.
@@ -66,11 +80,6 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 	var mu sync.Mutex // guards est, regions and progress counters
 	regionSet := map[string]bool{}
 	done, total := 0, 0
-	report := func(acct, region string) {
-		if o.Progress != nil {
-			o.Progress(Progress{Done: done, Total: total, Account: acct, Region: region})
-		}
-	}
 
 	var accounts []auth.Account
 	for _, a := range o.Accounts {
@@ -88,16 +97,33 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 		go func(a auth.Account) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			frag, regions, ok := scanAccount(ctx, o, a)
+			entry, cached := reuse(o, a, now())
+			if !cached {
+				frag, regions, ok := scanAccount(ctx, o, a)
+				status, msg := statusOf(frag, ok)
+				entry = &CachedAccount{Schema: model.SchemaVersion, ID: a.ID, Name: a.Name, Role: a.Role, Regions: o.Regions,
+					ScannedAt: now().UTC(), Status: status, Skips: len(frag.Skipped), Error: msg, Fragment: frag}
+				entry.Fragment.Regions = regions
+				if ctx.Err() == nil && o.Cache != nil {
+					_ = o.Cache.Save(entry) // a failed cache write only costs a rescan next time
+				}
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			est.Accounts = append(est.Accounts, model.Account{ID: a.ID, Name: a.Name, Scanned: ok})
-			absorb(est, frag)
-			for _, r := range regions {
+			acct := model.Account{ID: a.ID, Name: a.Name, Scanned: entry.Status != model.StatusFailed, Status: entry.Status, Source: model.SourceLive,
+				ScannedAt: entry.ScannedAt, Skips: entry.Skips, LastError: entry.Error}
+			if cached {
+				acct.Source = model.SourceCache
+			}
+			est.Accounts = append(est.Accounts, acct)
+			absorb(est, entry.Fragment)
+			for _, r := range entry.Fragment.Regions {
 				regionSet[r] = true
 			}
 			done++
-			report(a.Name, "")
+			if o.Progress != nil {
+				o.Progress(Progress{Done: done, Total: total, Account: a.Name, Cached: cached})
+			}
 		}(a)
 	}
 	wg.Wait()
@@ -123,7 +149,7 @@ func scanAccount(ctx context.Context, o Options, a auth.Account) (*model.Estate,
 		}
 	}
 
-	regions := o.Regions
+	regions := slices.Clone(o.Regions) // never sort the caller's slice: accounts are scanned concurrently
 	if len(regions) == 0 {
 		out, err := o.Clients.EC2(cfg).DescribeRegions(ctx, &ec2.DescribeRegionsInput{})
 		if err != nil {
@@ -174,4 +200,20 @@ func scanRegion(ctx context.Context, o Options, a auth.Account, region string) *
 	s.resolver(ctx, o.Clients.Resolver(cfg))
 	s.ramShares(ctx, o.Clients.RAM(cfg))
 	return s.est
+}
+
+// reuse returns the cached entry for the account when it may stand in for a
+// live scan, following the rules in Options.
+func reuse(o Options, a auth.Account, now time.Time) (*CachedAccount, bool) {
+	if o.Cache == nil || o.Force {
+		return nil, false
+	}
+	c, err := o.Cache.Load(a.ID)
+	if err != nil || !c.usable(a, o.Regions, now, o.MaxAge) {
+		return nil, false
+	}
+	if len(o.Only) > 0 {
+		return c, !slices.Contains(o.Only, a.ID)
+	}
+	return c, c.Status == model.StatusOK
 }

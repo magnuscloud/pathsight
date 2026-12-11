@@ -1,11 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { get, post } from "../lib/api";
-import { looksReadOnly, plural } from "../lib/format";
+import { ago, looksReadOnly, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
 import type { Info, SetupAccount, SetupStatus } from "../lib/types";
 
 const SETUP = "/api/v1/setup/";
+
+function ScanStatus({ a, roleChanged }: { a: SetupAccount; roleChanged: boolean }) {
+  const c = a.cache;
+  if (!c) return <span className="muted">not scanned yet</span>;
+  const label = { ok: "OK", partial: "PARTIAL", failed: "FAILED" }[c.status];
+  return (
+    <div>
+      <span className={`status ${c.status}`}>{label}</span> <span className="muted">{ago(c.scannedAt)}</span>
+      {c.skips > 0 && <div className="muted">{plural(c.skips, "call")} not read</div>}
+      {c.error && c.status !== "ok" && <div className="errline" title={c.error}>{c.error}</div>}
+      {roleChanged && <div className="muted">role changed: will be scanned again</div>}
+    </div>
+  );
+}
 
 export default function Connect() {
   const { redact } = useRedact();
@@ -81,6 +95,12 @@ export default function Connect() {
   const save = () => run(() => post<SetupStatus>(SETUP + "accounts", saveBody).then(apply));
   const setAll = (pick: (a: SetupAccount) => boolean) =>
     setDraft((d) => Object.fromEntries(st.accounts.map((a) => [a.id, { role: d[a.id]?.role ?? a.role, selected: pick(a) && !!(d[a.id]?.role ?? a.role) }])));
+  const toScan = chosen.filter((a) => needsScan(a.cache && { ...a.cache, stale: a.cache.stale || draft[a.id].role !== a.role }));
+  const doScan = (body: object) =>
+    run(async () => {
+      if (dirty) await post<SetupStatus>(SETUP + "accounts", saveBody);
+      apply(await post<SetupStatus>(SETUP + "scan", body));
+    });
   const risky = chosen.filter((a) => !looksReadOnly(draft[a.id].role));
 
   return (
@@ -137,7 +157,7 @@ export default function Connect() {
             <button onClick={() => setAll(() => false)}>Select none</button>
           </p>
           <table>
-            <thead><tr><th></th><th>Account</th><th>Role</th><th></th></tr></thead>
+            <thead><tr><th></th><th>Account</th><th>Role</th><th>Last scan</th><th></th></tr></thead>
             <tbody>
               {visible.map((a) => {
                 const i = st.accounts.indexOf(a);
@@ -155,7 +175,11 @@ export default function Connect() {
                         </select>
                       )}
                     </td>
-                    <td>{d.role && !looksReadOnly(d.role) && <span className="bad" title="This permission set may allow changes. PathSight only reads, but a read-only role is safer.">may allow changes</span>}</td>
+                    <td><ScanStatus a={a} roleChanged={!!a.cache && d.role !== a.role} /></td>
+                    <td>
+                      {d.role && !looksReadOnly(d.role) && <div className="bad" title="This permission set may allow changes. PathSight only reads, but a read-only role is safer.">may allow changes</div>}
+                      {a.cache && d.selected && <button disabled={busy || st.scan.running} onClick={() => doScan({ only: [a.id] })}>Rescan</button>}
+                    </td>
                   </tr>
                 );
               })}
@@ -168,22 +192,24 @@ export default function Connect() {
           )}
 
           <h2>3. Scan</h2>
+          <p className="muted">
+            Accounts that were read completely are kept and not scanned again, so a new scan covers only new, partly read and failed accounts, and the
+            ones that keep having problems stand out. Use Rescan to read one account again.
+          </p>
           <p>
             <button disabled={busy} onClick={save}>{dirty ? "Save selection" : "Selection saved"}</button>{" "}
-            <button
-              className="primary"
-              disabled={busy || chosen.length === 0 || st.scan.running}
-              onClick={() => run(async () => { if (dirty) await post<SetupStatus>(SETUP + "accounts", saveBody); apply(await post<SetupStatus>(SETUP + "scan")); })}
-            >
-              Scan {plural(chosen.length, "account")}
-            </button>
+            <button className="primary" disabled={busy || toScan.length === 0 || st.scan.running} onClick={() => doScan({})}>
+              {toScan.length === 0 ? "Nothing new to scan" : `Scan ${plural(toScan.length, "account")}`}
+              {chosen.length > toScan.length && ` (${chosen.length - toScan.length} already done)`}
+            </button>{" "}
+            <button disabled={busy || chosen.length === 0 || st.scan.running} onClick={() => doScan({ force: true })}>Rescan all {chosen.length} selected</button>
           </p>
         </>
       )}
 
       {st.scan.running && (
         <div className="notice">
-          <p className="big">Scanning… {st.scan.done} of {st.scan.total || chosen.length} accounts read</p>
+          <p className="big">Scanning… {st.scan.done} of {st.scan.total || chosen.length} accounts done{st.scan.cached > 0 && ` (${st.scan.cached} reused from the last scan)`}</p>
           <progress value={st.scan.done} max={st.scan.total || chosen.length || 1} />{" "}
           <button onClick={() => run(() => post<SetupStatus>(SETUP + "scan/cancel").then(apply))}>Cancel</button>
         </div>

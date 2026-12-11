@@ -5,6 +5,7 @@ package runscan
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 
@@ -20,6 +21,14 @@ type Options struct {
 	Regions  []string // default: saved regions, client file regions, else every enabled region
 	Progress func(collect.Progress)
 	Clients  collect.Clients // default: the real AWS SDK
+
+	// Force scans every account live. Only scans exactly these accounts live
+	// and reuses the cache for the rest. MaxAge makes older cache entries
+	// stale (0: they never expire). Without these, accounts that were read
+	// completely are not scanned again.
+	Force  bool
+	Only   []string
+	MaxAge time.Duration
 }
 
 // Run scans every account that is not skipped and saves the snapshot.
@@ -69,6 +78,7 @@ func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o 
 	est, err := collect.Scan(ctx, collect.Options{
 		Name: name, Client: client, Accounts: chosen, Regions: regions, Clients: clients,
 		PinnedRoles: pinned, OnPrem: onprem, Progress: o.Progress,
+		Cache: collect.FileCache{Dir: paths.Cache}, Force: o.Force, Only: o.Only, MaxAge: o.MaxAge,
 		Config: func(acc auth.Account, region string) aws.Config {
 			cfg := auth.AccountConfig(region, a.Provider(paths, st.SSO, acc))
 			cfg.RetryMaxAttempts = 8

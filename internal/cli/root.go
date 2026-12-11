@@ -32,7 +32,7 @@ tool never sends a packet.
 		SilenceErrors: false,
 	}
 	root.AddCommand(newVersionCommand(), newServeCommand(), newDemoCommand(), newLoginCommand(), newSTSCommand(),
-		newStatusCommand(), newLogoutCommand(), newAccountsCommand(), newScanCommand(), newScansCommand(), newDiagnosticsCommand())
+		newStatusCommand(), newLogoutCommand(), newAccountsCommand(), newScanCommand(), newScansCommand(), newCacheCommand(), newDiagnosticsCommand())
 	return root
 }
 

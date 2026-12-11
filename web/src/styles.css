@@ -35,3 +35,7 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .code { font:700 40px/1.2 ui-monospace,monospace; letter-spacing:.12em; margin:4px 0; }
 .big { font-size:16px; } .pill.ok { border-color:#1a7f37; color:#1a7f37; }
+
+.status { font-weight:700; font-size:12px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); }
+.status.ok { color:#1a7f37; border-color:#1a7f37; } .status.partial { color:#9a6700; border-color:#9a6700; } .status.failed { color:var(--bad); border-color:var(--bad); }
+.errline { color:var(--muted); font-size:12px; max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

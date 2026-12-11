@@ -42,6 +42,7 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
     - { name: net-hub, id: "111111111111", role: ReadOnly, pathsight_role: hub }
   ```
 - The role is chosen per account; read-only permission sets are preferred. [`deploy/iam/pathsight-readonly.json`](deploy/iam/pathsight-readonly.json) is the narrow policy that covers every call (generated from the code by `deploy/iam/gen.py`, so it cannot drift).
+- **Scans are incremental.** Each account's result is cached in `~/.pathsight/cache/accounts` with a status: `ok` (read completely), `partial` (some calls denied or failed) or `failed` (could not be read). The next scan skips `ok` accounts and reads only new, partial and failed ones, so the same accounts do not get re-read every time and the problem accounts stand out (Connect AWS, Topology and Diagnostics all show status, age and the first error). A changed role or region list also triggers a rescan. `pathsight scan --rescan <id,...>` reads just those accounts, `--refresh` reads everything, `--max-age 24h` treats older entries as stale, and `pathsight cache` shows or forgets entries. In the UI use the per-account **Rescan** button or **Rescan all**.
 - A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
 - Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
 

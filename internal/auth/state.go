@@ -29,6 +29,9 @@ type Paths struct {
 	Credentials string // ~/.pathsight/credentials
 	// Scans holds saved estate snapshots.
 	Scans string // ~/.pathsight/scans
+	// Cache holds what was read from each account, so finished accounts are
+	// not scanned again.
+	Cache string // ~/.pathsight/cache/accounts
 }
 
 // DefaultHome is $PATHSIGHT_HOME, or ~/.pathsight.
@@ -50,6 +53,7 @@ func PathsIn(home string) Paths {
 		State:       filepath.Join(home, "setup.json"),
 		Credentials: filepath.Join(home, "credentials"),
 		Scans:       filepath.Join(home, "scans"),
+		Cache:       filepath.Join(home, "cache", "accounts"),
 	}
 }
 

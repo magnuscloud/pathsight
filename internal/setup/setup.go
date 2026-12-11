@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"sort"
 	"sync"
@@ -22,7 +23,7 @@ import (
 )
 
 // ScanFunc runs a scan with the saved state and returns the snapshot id.
-type ScanFunc func(ctx context.Context, st *auth.State, progress func(collect.Progress)) (string, error)
+type ScanFunc func(ctx context.Context, st *auth.State, opts runscan.Options) (string, error)
 
 // Manager holds the sign-in and scan jobs of one running server.
 type Manager struct {
@@ -51,6 +52,7 @@ type scanJob struct {
 	Done    int    `json:"done"`
 	Total   int    `json:"total"`
 	Account string `json:"account,omitempty"`
+	Cached  int    `json:"cached"` // accounts reused from the cache in this scan
 	Error   string `json:"error,omitempty"`
 	ScanID  string `json:"scanId,omitempty"`
 }
@@ -76,6 +78,18 @@ type AccountView struct {
 	Recommended string   `json:"recommended,omitempty"` // the read-only-looking role, if any
 	ReadOnly    bool     `json:"readOnly"`              // the chosen role looks read-only
 	Auth        string   `json:"auth,omitempty"`
+	// Cache is what the last scan returned for this account, if any.
+	Cache *CacheView `json:"cache,omitempty"`
+}
+
+// CacheView is an account's last scan result.
+type CacheView struct {
+	Status    string    `json:"status"` // ok, partial, failed
+	ScannedAt time.Time `json:"scannedAt"`
+	Skips     int       `json:"skips"`
+	Error     string    `json:"error,omitempty"`
+	// Stale: the role or regions changed since, so the next scan reads it again.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // Status is everything the Connect AWS page needs.
@@ -132,6 +146,10 @@ func (m *Manager) statusOf(st *auth.State) Status {
 			out.Expires = &t
 		}
 	}
+	cached := map[string]collect.CachedAccount{}
+	for _, c := range (collect.FileCache{Dir: m.Paths.Cache}).Entries() {
+		cached[c.ID] = c
+	}
 	for _, a := range st.Accounts {
 		v := AccountView{ID: a.ID, Name: a.Name, Email: a.Email, Roles: a.Roles, Role: a.Role, Selected: !a.Skip && a.Role != "", Auth: a.Auth,
 			ReadOnly: auth.LooksReadOnly(a.Role)}
@@ -140,6 +158,9 @@ func (m *Manager) statusOf(st *auth.State) Status {
 				v.Recommended = r
 				break
 			}
+		}
+		if c, ok := cached[a.ID]; ok {
+			v.Cache = &CacheView{Status: c.Status, ScannedAt: c.ScannedAt, Skips: c.Skips, Error: c.Error, Stale: c.Role != a.Role}
 		}
 		if v.Selected {
 			out.Selected++
@@ -323,7 +344,24 @@ func (m *Manager) saveAccounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, m.statusOf(st))
 }
 
-func (m *Manager) startScan(w http.ResponseWriter, _ *http.Request) {
+// scanReq is optional. By default accounts read completely are not scanned
+// again: Force scans all, Only scans just those accounts and reuses the rest.
+type scanReq struct {
+	Force      bool     `json:"force"`
+	Only       []string `json:"only"`
+	MaxAgeDays int      `json:"maxAgeDays"`
+}
+
+func (m *Manager) startScan(w http.ResponseWriter, r *http.Request) {
+	var req scanReq
+	if r.ContentLength != 0 {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeErr(w, http.StatusBadRequest, errors.New("bad request body: "+err.Error()))
+			return
+		}
+	}
 	st, err := auth.LoadState(m.Paths)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -337,8 +375,8 @@ func (m *Manager) startScan(w http.ResponseWriter, _ *http.Request) {
 	}
 	run := m.Scan
 	if run == nil {
-		run = func(ctx context.Context, st *auth.State, p func(collect.Progress)) (string, error) {
-			id, _, err := runscan.Run(ctx, m.Paths, m.Auth, st, runscan.Options{Progress: p})
+		run = func(ctx context.Context, st *auth.State, o runscan.Options) (string, error) {
+			id, _, err := runscan.Run(ctx, m.Paths, m.Auth, st, o)
 			return id, err
 		}
 	}
@@ -347,11 +385,15 @@ func (m *Manager) startScan(w http.ResponseWriter, _ *http.Request) {
 	m.scan = scanJob{Running: true}
 	m.mu.Unlock()
 	go func() {
-		id, err := run(ctx, st, func(p collect.Progress) {
-			m.mu.Lock()
-			m.scan.Done, m.scan.Total, m.scan.Account = p.Done, p.Total, p.Account
-			m.mu.Unlock()
-		})
+		id, err := run(ctx, st, runscan.Options{Force: req.Force, Only: req.Only, MaxAge: time.Duration(req.MaxAgeDays) * 24 * time.Hour,
+			Progress: func(p collect.Progress) {
+				m.mu.Lock()
+				m.scan.Done, m.scan.Total, m.scan.Account = p.Done, p.Total, p.Account
+				if p.Cached {
+					m.scan.Cached++
+				}
+				m.mu.Unlock()
+			}})
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.scan.Running = false

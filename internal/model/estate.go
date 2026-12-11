@@ -39,13 +39,29 @@ const (
 
 // Account is one AWS account in the scan.
 type Account struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Role    string   `json:"role"`              // detected, or overridden in the client file
-	Pinned  bool     `json:"pinned,omitempty"`  // role came from the client file
-	Scanned bool     `json:"scanned"`           // false: skipped or failed, see Estate.Skipped
-	Reasons []string `json:"reasons,omitempty"` // why the role was chosen
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`             // detected, or overridden in the client file
+	Pinned  bool   `json:"pinned,omitempty"` // role came from the client file
+	Scanned bool   `json:"scanned"`          // false: skipped or failed, see Estate.Skipped
+	// Per-account scan status, so problem accounts stand out and finished ones
+	// are not scanned again and again.
+	Status    string    `json:"status,omitempty"`    // ok, partial or failed
+	Source    string    `json:"source,omitempty"`    // live (read in this scan) or cache
+	ScannedAt time.Time `json:"scannedAt,omitempty"` // when this account was actually read
+	Skips     int       `json:"skips,omitempty"`     // calls that could not be read
+	LastError string    `json:"lastError,omitempty"` // the first thing that went wrong
+	Reasons   []string  `json:"reasons,omitempty"`   // why the role was chosen
 }
+
+// Account scan statuses and sources.
+const (
+	StatusOK      = "ok"      // everything was read
+	StatusPartial = "partial" // read, but some calls were denied or failed
+	StatusFailed  = "failed"  // the account could not be read at all
+	SourceLive    = "live"
+	SourceCache   = "cache"
+)
 
 // Skip records something the scan could not read. A skipped check is never
 // shown as passed.

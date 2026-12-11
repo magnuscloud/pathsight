@@ -88,6 +88,24 @@ func Estate() *model.Estate {
 	e.Skipped = append(e.Skipped, model.Skip{Account: NonProd, Region: Region, Service: "route53resolver", Call: "ListFirewallRuleGroupAssociations",
 		Error: "AccessDeniedException: not authorized to perform route53resolver:ListFirewallRuleGroupAssociations", Denied: true})
 
+	// Per-account scan results: most were read completely (two of them days ago
+	// and reused from the cache), one is partial and one could not be read.
+	now := e.ScannedAt
+	for i := range e.Accounts {
+		a := &e.Accounts[i]
+		a.Status, a.Source, a.ScannedAt = model.StatusOK, model.SourceLive, now
+		switch a.ID {
+		case Data, Shared:
+			a.Source, a.ScannedAt = model.SourceCache, now.Add(-3*24*time.Hour)
+		case NonProd:
+			a.Status, a.Skips = model.StatusPartial, 1
+			a.LastError = "route53resolver:ListFirewallRuleGroupAssociations AccessDeniedException: not authorized to perform route53resolver:ListFirewallRuleGroupAssociations"
+		case Audit:
+			a.Status, a.Skips = model.StatusFailed, 1
+			a.LastError = "credentials:sign-in AccessDeniedException: no read-only permission set assigned in this account"
+		}
+	}
+
 	b.network()
 	b.transit()
 	b.hybrid()

@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
-import { plural, roleLabel } from "../lib/format";
+import { ago, plural, roleLabel } from "../lib/format";
 import type { Estate, Summary } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useRedact } from "../lib/redact";
+
+const rank = (s?: string) => (s === "failed" ? 0 : s === "partial" ? 1 : 2);
 
 export default function Topology() {
   const { url } = useRedact();
@@ -49,16 +51,20 @@ export default function Topology() {
       <h2>Accounts</h2>
       <table>
         <thead>
-          <tr><th>Name</th><th>ID</th><th>Role</th><th>Why</th><th>Scanned</th></tr>
+          <tr><th>Name</th><th>ID</th><th>Role</th><th>Scan result</th><th>Read</th></tr>
         </thead>
         <tbody>
-          {e.accounts.map((a) => (
+          {[...e.accounts].sort((x, y) => rank(x.status) - rank(y.status)).map((a) => (
             <tr key={a.id}>
               <td>{a.name}</td>
               <td className="mono">{a.id}</td>
               <td>{roleLabel(a.role)}{a.pinned && " (set in client file)"}</td>
-              <td className="muted">{a.reasons?.[0] ?? ""}</td>
-              <td>{a.scanned ? "yes" : <span className="bad">skipped</span>}</td>
+              <td>
+                <span className={`status ${a.status ?? "ok"}`}>{(a.status ?? (a.scanned ? "ok" : "failed")).toUpperCase()}</span>
+                {a.skips ? <span className="muted"> {plural(a.skips, "call")} not read</span> : null}
+                {a.lastError && <div className="errline" title={a.lastError}>{a.lastError}</div>}
+              </td>
+              <td className="muted">{a.source === "cache" ? "from cache, " : ""}{ago(a.scannedAt)}</td>
             </tr>
           ))}
         </tbody>

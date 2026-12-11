@@ -4,6 +4,11 @@ export interface Account {
   id: string;
   name: string;
   role: string;
+  status?: "ok" | "partial" | "failed";
+  source?: "live" | "cache";
+  scannedAt?: string;
+  skips?: number;
+  lastError?: string;
   pinned?: boolean;
   scanned: boolean;
   reasons?: string[];
@@ -99,6 +104,9 @@ export interface Diagnostics {
   denied: number;
   errors: number;
   issues: Issue[];
+  accountStatus: Record<string, number>;
+  cachedAccounts: number;
+  accountRows: { name: string; id: string; status: string; source: string; scannedAt?: string; skips: number; error?: string }[];
 }
 
 export interface SetupAccount {
@@ -111,6 +119,7 @@ export interface SetupAccount {
   recommended?: string;
   readOnly: boolean;
   auth?: string;
+  cache?: { status: "ok" | "partial" | "failed"; scannedAt: string; skips: number; error?: string; stale?: boolean };
 }
 
 export interface SetupStatus {
@@ -121,5 +130,5 @@ export interface SetupStatus {
   login: { active: boolean; userCode?: string; url?: string; expiresAt?: string; error?: string };
   accounts: SetupAccount[];
   selected: number;
-  scan: { running: boolean; done: number; total: number; account?: string; error?: string; scanId?: string };
+  scan: { running: boolean; done: number; total: number; cached: number; account?: string; error?: string; scanId?: string };
 }

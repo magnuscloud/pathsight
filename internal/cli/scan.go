@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -21,7 +22,9 @@ import (
 func newScanCommand() *cobra.Command {
 	var regions []string
 	var name string
-	var redactAll bool
+	var redactAll, refresh bool
+	var rescan []string
+	var maxAge time.Duration
 	cmd := &cobra.Command{
 		Use:   "scan",
 		Short: "Read every account and region into a saved snapshot (read-only)",
@@ -47,8 +50,14 @@ as skipped; a skipped check is never reported as passed.`,
 			out := cmd.OutOrStdout()
 			start := time.Now()
 			fmt.Fprintf(out, "Scanning %d accounts (read-only)...\n", countScannable(st.Accounts))
-			id, est, err := runscan.Run(ctx, e.paths, e.auth, st, runscan.Options{Name: name, Regions: regions,
-				Progress: func(p collect.Progress) { fmt.Fprintf(out, "  %d/%d accounts read (%s)\n", p.Done, p.Total, p.Account) }})
+			id, est, err := runscan.Run(ctx, e.paths, e.auth, st, runscan.Options{Name: name, Regions: regions, Force: refresh, Only: rescan, MaxAge: maxAge,
+				Progress: func(p collect.Progress) {
+					src := "read"
+					if p.Cached {
+						src = "cached, not scanned again"
+					}
+					fmt.Fprintf(out, "  %d/%d %s (%s)\n", p.Done, p.Total, p.Account, src)
+				}})
 			if err != nil {
 				return err
 			}
@@ -62,6 +71,9 @@ as skipped; a skipped check is never reported as passed.`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&regions, "regions", nil, "regions to scan (default: every enabled region)")
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "scan every account again, ignoring what is cached")
+	cmd.Flags().StringSliceVar(&rescan, "rescan", nil, "scan only these account IDs again; reuse the cache for the rest")
+	cmd.Flags().DurationVar(&maxAge, "max-age", 0, "treat cached accounts older than this as stale, e.g. 24h (default: never)")
 	cmd.Flags().BoolVar(&redactAll, "redact", false, "redact account IDs, names, IPs and CIDRs in what is printed (the saved scan is unchanged)")
 	cmd.Flags().StringVar(&name, "name", "", "a name for this scan (default: the client file's name)")
 	return cmd
@@ -80,9 +92,9 @@ func countScannable(as []auth.Account) int {
 func printSummary(out interface{ Write([]byte) (int, error) }, e *model.Estate) {
 	s := model.Summarize(e)
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(tw, "\nACCOUNT\tROLE\tSCANNED\n")
+	fmt.Fprintf(tw, "\nACCOUNT\tROLE\tSTATUS\tSOURCE\tAGE\tSKIPPED\n")
 	for _, a := range e.Accounts {
-		fmt.Fprintf(tw, "%s (%s)\t%s\t%v\n", a.Name, a.ID, a.Role, a.Scanned)
+		fmt.Fprintf(tw, "%s (%s)\t%s\t%s\t%s\t%s\t%d\n", a.Name, a.ID, a.Role, strings.ToUpper(a.Status), a.Source, Age(a.ScannedAt), a.Skips)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(out, "\n%d VPCs, %d Transit Gateways, %d attachments, %d Direct Connect links, %d firewalls, %d hosted zones.\n",
@@ -114,4 +126,21 @@ func newScansCommand() *cobra.Command {
 			return tw.Flush()
 		},
 	}
+}
+
+// Age is a short "3h" or "2d" for how long ago t was.
+func Age(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
