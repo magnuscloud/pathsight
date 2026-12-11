@@ -29,6 +29,10 @@ type CachedAccount struct {
 	Status    string    `json:"status"`
 	Skips     int       `json:"skips"`
 	Error     string    `json:"error,omitempty"`
+	// Stage and Seen describe the data for the Connect page: the inferred environment
+	// and the regions where the account has resources.
+	Stage string   `json:"stage,omitempty"`
+	Seen  []string `json:"seen,omitempty"`
 	// Kept: the last rescan failed, so Fragment is the data from the scan before it.
 	Kept bool `json:"kept,omitempty"`
 	// Fragment is the account's raw data before it is merged with the others.

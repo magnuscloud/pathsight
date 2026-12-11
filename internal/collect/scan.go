@@ -42,9 +42,11 @@ type Options struct {
 	Config func(a auth.Account, region string) aws.Config
 	// PinnedRoles are hub/spoke roles set in the client file, by account ID.
 	PinnedRoles map[string]string
-	OnPrem      []model.OnPremSite
-	Progress    func(Progress)
-	Now         func() time.Time
+	// PinnedStages are stages set by the person (UI or client file), by account ID.
+	PinnedStages map[string]string
+	OnPrem       []model.OnPremSite
+	Progress     func(Progress)
+	Now          func() time.Time
 
 	// Cache keeps what each account returned. With a cache, an account that
 	// was read completely (status ok) with the same role and regions is not
@@ -104,13 +106,15 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 				entry = &CachedAccount{Schema: model.SchemaVersion, ID: a.ID, Name: a.Name, Role: a.Role, Regions: o.Regions,
 					ScannedAt: now().UTC(), Status: status, Skips: len(frag.Skipped), Error: msg, Fragment: frag}
 				entry.Fragment.Regions = regions
+				entry.Stage = model.InferStageFor(a.Name, frag.VPCs)
+				entry.Seen = model.AccountRegions(frag)[a.ID]
 				// A rescan replaces the cached data, except when the account could not be
 				// read at all (sign-in expired, network down): then keep what we had, say
 				// the rescan failed, and try again next time.
 				if status == model.StatusFailed && o.Cache != nil {
 					if prev, err := o.Cache.Load(a.ID); err == nil && prev.usable(a, o.Regions, now(), 0) && (prev.Status != model.StatusFailed || prev.Kept) {
 						entry = &CachedAccount{Schema: prev.Schema, ID: prev.ID, Name: a.Name, Role: prev.Role, Regions: prev.Regions, ScannedAt: prev.ScannedAt,
-							Status: model.StatusFailed, Skips: prev.Skips, Error: "rescan failed, showing the earlier scan: " + msg, Fragment: prev.Fragment, Kept: true}
+							Status: model.StatusFailed, Skips: prev.Skips, Error: "rescan failed, showing the earlier scan: " + msg, Fragment: prev.Fragment, Kept: true, Stage: prev.Stage, Seen: prev.Seen}
 					}
 				}
 				if ctx.Err() == nil && o.Cache != nil {
@@ -144,6 +148,7 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 	}
 	est.OnPrem = append(est.OnPrem, o.OnPrem...)
 	Finalize(est, o.PinnedRoles)
+	model.AssignStages(est, o.PinnedStages)
 	return est, nil
 }
 

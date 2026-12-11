@@ -2,6 +2,7 @@ import { ago, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
 import type { Diagnostics as Report } from "../lib/types";
 import { useApi } from "../lib/useApi";
+import FilterBar from "../components/FilterBar";
 
 // Large type and few columns on purpose: this screen is meant to be read from
 // a phone photo of a laptop screen. Quote the S1, S2... codes when reporting.
@@ -14,6 +15,7 @@ export default function Diagnostics() {
   return (
     <section className="diag">
       <h1>Diagnostics</h1>
+      <FilterBar />
       <p className="big">
         PathSight {d.version} ({d.commit}){d.demo && " · demo"} · {d.redacted ? "REDACTED" : "NOT redacted"}
       </p>

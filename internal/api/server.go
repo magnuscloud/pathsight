@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/v1/info", s.info)
 	mux.HandleFunc("GET /api/v1/scans", s.scans)
+	mux.HandleFunc("GET /api/v1/filters", s.estate(func(e *model.Estate) any { return model.FacetsOf(e) }))
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
@@ -101,6 +102,11 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 		case err != nil:
 			writeError(w, http.StatusInternalServerError, err)
 		default:
+			// ?region=a,b and ?stage=prod,uat narrow the view (see model.Filter); the
+			// filter facets themselves always describe the whole estate.
+			if r.URL.Path != "/api/v1/filters" {
+				e = model.Filter{Regions: model.ParseList(r.URL.Query().Get("region")), Stages: model.ParseList(r.URL.Query().Get("stage"))}.Apply(e)
+			}
 			// ?redact=1 (or a server started with --redact) replaces account IDs,
 			// ARNs, IPs, CIDRs and names with stable placeholders.
 			if s.Redact || r.URL.Query().Get("redact") == "1" {

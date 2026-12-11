@@ -143,11 +143,7 @@ func TestSignInListsAccountsAndRolesAndPicksReadOnly(t *testing.T) {
 	}
 
 	// The person overrides: pick the admin role for dev on purpose, and drop audit.
-	code, st = post(t, h, "accounts", accountsReq{Accounts: []struct {
-		ID       string `json:"id"`
-		Role     string `json:"role"`
-		Selected bool   `json:"selected"`
-	}{{"222222222222", "AdministratorAccess", true}, {"333333333333", "SecurityAudit", false}}})
+	code, st = post(t, h, "accounts", map[string]any{"accounts": []map[string]any{{"id": "222222222222", "role": "AdministratorAccess", "selected": true}, {"id": "333333333333", "role": "SecurityAudit", "selected": false}}})
 	if code != 200 {
 		t.Fatalf("save: %d", code)
 	}
@@ -160,12 +156,28 @@ func TestSignInListsAccountsAndRolesAndPicksReadOnly(t *testing.T) {
 		}
 	}
 	// A role the account does not have is refused.
-	if code, _ := post(t, h, "accounts", accountsReq{Accounts: []struct {
-		ID       string `json:"id"`
-		Role     string `json:"role"`
-		Selected bool   `json:"selected"`
-	}{{"333333333333", "AdministratorAccess", true}}}); code != http.StatusBadRequest {
+	if code, _ := post(t, h, "accounts", map[string]any{"accounts": []map[string]any{{"id": "333333333333", "role": "AdministratorAccess", "selected": true}}}); code != http.StatusBadRequest {
 		t.Errorf("unknown role: got %d", code)
+	}
+	// Stage override: set, then clear; an unknown stage is refused.
+	stageOf := func(st Status, id string) AccountView {
+		for _, a := range st.Accounts {
+			if a.ID == id {
+				return a
+			}
+		}
+		return AccountView{}
+	}
+	code, st = post(t, h, "accounts", map[string]any{"accounts": []map[string]any{{"id": "333333333333", "role": "SecurityAudit", "selected": true, "stage": "prod"}}})
+	if code != 200 || stageOf(st, "333333333333").Stage != "prod" {
+		t.Errorf("stage override: %d %+v", code, stageOf(st, "333333333333"))
+	}
+	if code, _ := post(t, h, "accounts", map[string]any{"accounts": []map[string]any{{"id": "333333333333", "role": "SecurityAudit", "selected": true, "stage": "banana"}}}); code != http.StatusBadRequest {
+		t.Errorf("bad stage: got %d", code)
+	}
+	code, st = post(t, h, "accounts", map[string]any{"accounts": []map[string]any{{"id": "333333333333", "role": "SecurityAudit", "selected": true, "stage": "auto"}}})
+	if code != 200 || stageOf(st, "333333333333").StagePinned {
+		t.Errorf("stage clear: %d %+v", code, stageOf(st, "333333333333"))
 	}
 }
 

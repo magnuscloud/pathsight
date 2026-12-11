@@ -39,3 +39,10 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .status { font-weight:700; font-size:12px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); }
 .status.ok { color:#1a7f37; border-color:#1a7f37; } .status.partial { color:#9a6700; border-color:#9a6700; } .status.failed { color:var(--bad); border-color:var(--bad); }
 .errline { color:var(--muted); font-size:12px; max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* Region / stage filter bar */
+.filterbar { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; margin: 0.5rem 0 1rem; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.chip { border-radius: 999px; padding: 0.15rem 0.7rem; }
+.chip.on { background: var(--accent, #2563eb); color: #fff; border-color: transparent; }
+.chip small { opacity: 0.7; }

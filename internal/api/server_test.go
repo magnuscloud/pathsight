@@ -152,3 +152,17 @@ func TestSetupAPIGuards(t *testing.T) {
 		t.Errorf("demo mode POST: %d, want 405", w.Code)
 	}
 }
+
+func TestRegionAndStageFilters(t *testing.T) {
+	e := demo.Estate()
+	h := newTestServer(demoSource{e})
+	all := do(h, "GET", "/api/v1/estate", "localhost")
+	one := do(h, "GET", "/api/v1/estate?stage=nonprod&region=eu-west-1", "localhost")
+	if one.Code != 200 || one.Body.Len() >= all.Body.Len() {
+		t.Errorf("filtered estate should be smaller: %d vs %d", one.Body.Len(), all.Body.Len())
+	}
+	f := do(h, "GET", "/api/v1/filters?stage=nonprod", "localhost")
+	if f.Code != 200 || !strings.Contains(f.Body.String(), "eu-west-1") || !strings.Contains(f.Body.String(), "prod") {
+		t.Errorf("filters: %d %s", f.Code, f.Body.String())
+	}
+}

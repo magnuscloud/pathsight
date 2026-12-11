@@ -83,6 +83,8 @@ type Account struct {
 	Roles []string `json:"roles"`
 	// Role is the permission set used for discovery.
 	Role string `json:"role,omitempty"`
+	// Stage is the person's override of the inferred environment (prod, uat, ...).
+	Stage string `json:"stage,omitempty"`
 	// Skip leaves the account out of a scan.
 	Skip bool `json:"skip,omitempty"`
 	// Auth is "" for SSO or AuthSTS for pasted credentials.

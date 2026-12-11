@@ -51,6 +51,7 @@ func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o 
 		}
 	}
 	pinned := map[string]string{}
+	stages := Stages(st, hints)
 	var onprem []model.OnPremSite
 	client := ""
 	if hints != nil {
@@ -77,7 +78,7 @@ func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o 
 	}
 	est, err := collect.Scan(ctx, collect.Options{
 		Name: name, Client: client, Accounts: chosen, Regions: regions, Clients: clients,
-		PinnedRoles: pinned, OnPrem: onprem, Progress: o.Progress,
+		PinnedRoles: pinned, PinnedStages: stages, OnPrem: onprem, Progress: o.Progress,
 		Cache: collect.FileCache{Dir: paths.Cache}, Force: o.Force, Only: o.Only, MaxAge: o.MaxAge,
 		Config: func(acc auth.Account, region string) aws.Config {
 			cfg := auth.AccountConfig(region, a.Provider(paths, st.SSO, acc))
@@ -90,4 +91,22 @@ func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o 
 	}
 	id, err := snapshot.NewStore(paths).Save(est)
 	return id, est, err
+}
+
+// Stages merges stage overrides: the person's choice in the UI wins over the client file.
+func Stages(st *auth.State, hints *auth.WayfinderHints) map[string]string {
+	out := map[string]string{}
+	if hints != nil {
+		for id, a := range hints.Accounts {
+			if a.PathSightStage != "" {
+				out[id] = a.PathSightStage
+			}
+		}
+	}
+	for _, a := range st.Accounts {
+		if a.Stage != "" {
+			out[a.ID] = a.Stage
+		}
+	}
+	return out
 }

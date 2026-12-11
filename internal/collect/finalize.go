@@ -25,6 +25,7 @@ func Finalize(e *model.Estate, pinned map[string]string) {
 	}
 	e.OnPrem = append(e.OnPrem, deriveOnPrem(e)...)
 	DetectRoles(e, pinned)
+	model.AssignStages(e, nil)
 	sortEstate(e)
 }
 

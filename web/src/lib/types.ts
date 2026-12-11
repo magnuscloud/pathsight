@@ -10,6 +10,9 @@ export interface Account {
   skips?: number;
   lastError?: string;
   pinned?: boolean;
+  stage?: string;
+  stagePinned?: boolean;
+  regions?: string[];
   scanned: boolean;
   reasons?: string[];
 }
@@ -118,6 +121,9 @@ export interface SetupAccount {
   selected: boolean;
   recommended?: string;
   readOnly: boolean;
+  stage?: string;
+  stagePinned?: boolean;
+  regions?: string[];
   auth?: string;
   cache?: { status: "ok" | "partial" | "failed"; scannedAt: string; skips: number; error?: string; stale?: boolean };
 }

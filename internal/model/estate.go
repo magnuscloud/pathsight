@@ -51,7 +51,12 @@ type Account struct {
 	ScannedAt time.Time `json:"scannedAt,omitempty"` // when this account was actually read
 	Skips     int       `json:"skips,omitempty"`     // calls that could not be read
 	LastError string    `json:"lastError,omitempty"` // the first thing that went wrong
-	Reasons   []string  `json:"reasons,omitempty"`   // why the role was chosen
+	// Stage is the environment (prod, uat, test, dev, nonprod, sandbox, shared):
+	// the person's override if there is one, else inferred from the name or tags.
+	Stage       string   `json:"stage,omitempty"`
+	StagePinned bool     `json:"stagePinned,omitempty"`
+	Regions     []string `json:"regions,omitempty"` // regions where the account has resources
+	Reasons     []string `json:"reasons,omitempty"` // why the role was chosen
 }
 
 // Account scan statuses and sources.

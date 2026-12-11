@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { get, post } from "../lib/api";
 import { ago, looksReadOnly, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
+import { useFilters } from "../lib/filters";
+import FilterBar from "../components/FilterBar";
 import type { Info, SetupAccount, SetupStatus } from "../lib/types";
 
 const SETUP = "/api/v1/setup/";
@@ -21,8 +23,11 @@ function ScanStatus({ a, roleChanged }: { a: SetupAccount; roleChanged: boolean 
   );
 }
 
+const STAGES = ["prod", "uat", "test", "dev", "nonprod", "sandbox", "shared"];
+
 export default function Connect() {
   const { redact } = useRedact();
+  const flt = useFilters();
   const [info, setInfo] = useState<Info>();
   const [st, setSt] = useState<SetupStatus>();
   const [error, setError] = useState<string>();
@@ -88,7 +93,17 @@ export default function Connect() {
 
   const signedIn = st.signIn === "valid" || st.signIn === "renewable";
   const mask = (a: SetupAccount, i: number) => (redact ? { name: `Account ${i + 1}`, id: `ACCT-${String(i + 1).padStart(2, "0")}` } : { name: a.name, id: a.id });
-  const visible = st.accounts.filter((a) => `${a.name} ${a.id}`.toLowerCase().includes(filter.toLowerCase()));
+  // Stage and region filters also narrow this list. Accounts with no cached scan have no regions yet, so a region filter keeps them.
+  const visible = st.accounts.filter(
+    (a) =>
+      `${a.name} ${a.id}`.toLowerCase().includes(filter.toLowerCase()) &&
+      (flt.stages.length === 0 || flt.stages.includes(a.stage || "unknown")) &&
+      (flt.regions.length === 0 || !a.regions?.length || a.regions.some((r) => flt.regions.includes(r))),
+  );
+  const setStage = (a: SetupAccount, stage: string) => {
+    const d = draft[a.id] ?? { role: a.role, selected: a.selected };
+    return run(() => post<SetupStatus>(SETUP + "accounts", { accounts: [{ id: a.id, role: d.role || a.role, selected: d.selected, stage }] }).then(apply));
+  };
   const chosen = st.accounts.filter((a) => draft[a.id]?.selected && draft[a.id]?.role);
   const dirty = st.accounts.some((a) => draft[a.id] && (draft[a.id].role !== a.role || draft[a.id].selected !== a.selected));
   const saveBody = { accounts: st.accounts.map((a) => ({ id: a.id, role: draft[a.id]?.role ?? a.role, selected: !!draft[a.id]?.selected })) };
@@ -150,6 +165,7 @@ export default function Connect() {
             {plural(st.accounts.length, "account")} found. Roles are the permission sets you can use in each account. Accounts with a read-only role
             are ticked for you; others are left out until you choose.
           </p>
+          <FilterBar />
           <p className="row">
             <input placeholder="Filter accounts…" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <button onClick={() => setAll((a) => looksReadOnly(draft[a.id]?.role ?? a.role))}>Select read-only</button>
@@ -157,7 +173,7 @@ export default function Connect() {
             <button onClick={() => setAll(() => false)}>Select none</button>
           </p>
           <table>
-            <thead><tr><th></th><th>Account</th><th>Role</th><th>Last scan</th><th></th></tr></thead>
+            <thead><tr><th></th><th>Account</th><th>Stage</th><th>Role</th><th>Last scan</th><th></th></tr></thead>
             <tbody>
               {visible.map((a) => {
                 const i = st.accounts.indexOf(a);
@@ -167,6 +183,12 @@ export default function Connect() {
                   <tr key={a.id}>
                     <td><input type="checkbox" aria-label={`Scan ${m.name}`} checked={d.selected && !!d.role} disabled={!d.role} onChange={(e) => setDraft({ ...draft, [a.id]: { ...d, selected: e.target.checked } })} /></td>
                     <td>{m.name}<div className="mono muted">{m.id}</div></td>
+                    <td>
+                      <select aria-label={`Stage of ${m.name}`} value={a.stagePinned ? a.stage : "auto"} disabled={busy} onChange={(e) => setStage(a, e.target.value)}>
+                        <option value="auto">{a.stage && !a.stagePinned ? `${a.stage} (auto)` : "auto"}</option>
+                        {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </td>
                     <td>
                       {a.roles.length === 0 ? <span className="bad">no roles available</span> : (
                         <select value={d.role} onChange={(e) => setDraft({ ...draft, [a.id]: { role: e.target.value, selected: d.selected || looksReadOnly(e.target.value) } })}>

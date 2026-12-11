@@ -46,6 +46,12 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
 - A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
 - Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
 
+## Region and stage filters
+
+Every screen that shows scanned data has a Stage and Region filter bar (it also narrows the account list on Connect AWS). The choice is kept in the browser and follows you between pages.
+
+Stage (dev, test, uat, prod, nonprod, sandbox, shared) is worked out from the account name, then from VPC tags (`Environment`, `Env`, `Stage`). IAM Identity Center does not expose the Organizations OU, so OU-based inference is not available. To correct a guess, use the Stage dropdown on Connect AWS, or set `pathsight_stage` on the account in the Wayfinder client file. Shared network accounts (hub, inspection, egress, shared services) and accounts that could not be scanned are never hidden by a filter.
+
 ## Sharing a screen or log safely
 
 The AWS side often sits on a client laptop, so feedback travels as photos of the screen. Turn on **Redact** (left of the UI, or start with `--redact`) and open **Diagnostics**: account IDs, ARNs, IPs, CIDRs (prefix lengths are kept), names and domains become stable placeholders such as `ACCT-03` and `NET-02/16`; resource IDs like `vpc-0abc` stay. The Diagnostics screen uses large type and numbers each failure (`S1`, `S2`...) so you can quote it. The terminal version is `pathsight diagnostics --redact`; `pathsight scan --redact` redacts what it prints (the saved scan is untouched).

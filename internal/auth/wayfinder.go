@@ -23,6 +23,8 @@ type WFAccount struct {
 	Role   string `json:"role"`
 	// PathSightRole overrides hub/spoke detection: hub, spoke, shared-services, egress, inspection.
 	PathSightRole string `json:"pathsight_role"`
+	// PathSightStage sets the environment: prod, uat, test, dev, nonprod, sandbox or shared.
+	PathSightStage string `json:"pathsight_stage"`
 }
 
 // OnPremSite is an on-prem site described in a client file.

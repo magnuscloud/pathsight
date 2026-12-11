@@ -19,6 +19,7 @@ import (
 
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/collect"
+	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/runscan"
 )
 
@@ -78,6 +79,11 @@ type AccountView struct {
 	Recommended string   `json:"recommended,omitempty"` // the read-only-looking role, if any
 	ReadOnly    bool     `json:"readOnly"`              // the chosen role looks read-only
 	Auth        string   `json:"auth,omitempty"`
+	// Stage is the environment: the person's override, else what the last scan inferred, else a guess from the name.
+	Stage       string `json:"stage"`
+	StagePinned bool   `json:"stagePinned"`
+	// Regions where the last scan found resources.
+	Regions []string `json:"regions,omitempty"`
 	// Cache is what the last scan returned for this account, if any.
 	Cache *CacheView `json:"cache,omitempty"`
 }
@@ -159,7 +165,15 @@ func (m *Manager) statusOf(st *auth.State) Status {
 				break
 			}
 		}
+		v.Stage, v.StagePinned = a.Stage, a.Stage != ""
+		if v.Stage == "" {
+			v.Stage = model.InferStage(a.Name)
+		}
 		if c, ok := cached[a.ID]; ok {
+			if v.Stage == "" {
+				v.Stage = c.Stage
+			}
+			v.Regions = c.Seen
 			v.Cache = &CacheView{Status: c.Status, ScannedAt: c.ScannedAt, Skips: c.Skips, Error: c.Error, Stale: c.Role != a.Role}
 		}
 		if v.Selected {
@@ -309,6 +323,8 @@ type accountsReq struct {
 		ID       string `json:"id"`
 		Role     string `json:"role"`
 		Selected bool   `json:"selected"`
+		// Stage: nil leaves it alone, "" or "auto" goes back to inferring it, otherwise an override.
+		Stage *string `json:"stage"`
 	} `json:"accounts"`
 }
 
@@ -334,6 +350,17 @@ func (m *Manager) saveAccounts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.Role = in.Role
+		}
+		if in.Stage != nil {
+			switch st := *in.Stage; {
+			case st == "" || st == "auto":
+				a.Stage = ""
+			case contains(model.KnownStages, st):
+				a.Stage = st
+			default:
+				writeErr(w, http.StatusBadRequest, errors.New("unknown stage "+st))
+				return
+			}
 		}
 		a.Skip = !in.Selected || a.Role == ""
 	}

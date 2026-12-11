@@ -18,6 +18,7 @@ import (
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/demo"
 	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/runscan"
 	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 	"github.com/magnuscloud/pathsight/web"
@@ -27,19 +28,32 @@ const defaultAddr = "127.0.0.1:9200"
 
 // source serves the demo estate or saved scans.
 type source struct {
+	paths auth.Paths
 	store snapshot.Store
 	demo  *model.Estate // non-nil in demo mode
 }
 
 func (s source) Estate(id string) (*model.Estate, string, error) {
-	if s.demo != nil {
-		return s.demo, "demo", nil
+	var e *model.Estate
+	var err error
+	switch {
+	case s.demo != nil:
+		e, id = s.demo, "demo"
+	case id == "":
+		e, id, err = s.store.Latest()
+	default:
+		e, err = s.store.Load(id)
 	}
-	if id == "" {
-		return s.store.Latest()
+	if err != nil {
+		return nil, id, err
 	}
-	e, err := s.store.Load(id)
-	return e, id, err
+	// Stage overrides set in the UI or the client file apply at once, without a new scan.
+	out := *e
+	out.Accounts = append([]model.Account(nil), e.Accounts...)
+	if st, err := auth.LoadState(s.paths); err == nil {
+		model.AssignStages(&out, runscan.Stages(st, auth.LoadWayfinder()))
+	}
+	return &out, id, nil
 }
 
 func (s source) Scans() ([]snapshot.Info, error) {
@@ -111,7 +125,7 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	if err != nil {
 		return err
 	}
-	src := source{store: snapshot.NewStore(paths)}
+	src := source{paths: paths, store: snapshot.NewStore(paths)}
 	if useDemo {
 		src.demo = demo.Estate()
 	}

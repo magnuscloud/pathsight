@@ -3,6 +3,7 @@ import { ago, plural, roleLabel } from "../lib/format";
 import type { Estate, Summary } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useRedact } from "../lib/redact";
+import FilterBar from "../components/FilterBar";
 
 const rank = (s?: string) => (s === "failed" ? 0 : s === "partial" ? 1 : 2);
 
@@ -29,6 +30,7 @@ export default function Topology() {
   return (
     <section>
       <h1>Topology</h1>
+      <FilterBar />
       <p className="muted">
         {s.name} · scanned {new Date(s.scannedAt).toLocaleString()} · {s.regions.join(", ")}
       </p>
@@ -51,13 +53,14 @@ export default function Topology() {
       <h2>Accounts</h2>
       <table>
         <thead>
-          <tr><th>Name</th><th>ID</th><th>Role</th><th>Scan result</th><th>Read</th></tr>
+          <tr><th>Name</th><th>ID</th><th>Stage</th><th>Role</th><th>Scan result</th><th>Read</th></tr>
         </thead>
         <tbody>
           {[...e.accounts].sort((x, y) => rank(x.status) - rank(y.status)).map((a) => (
             <tr key={a.id}>
               <td>{a.name}</td>
               <td className="mono">{a.id}</td>
+              <td>{a.stage ?? "—"}{a.stagePinned && " (set)"}</td>
               <td>{roleLabel(a.role)}{a.pinned && " (set in client file)"}</td>
               <td>
                 <span className={`status ${a.status ?? "ok"}`}>{(a.status ?? (a.scanned ? "ok" : "failed")).toUpperCase()}</span>
