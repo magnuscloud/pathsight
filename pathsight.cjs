@@ -4,7 +4,7 @@
  *
  * One file, no npm packages. Needs Node.js 18 or later.
  *
- *   node pathsight.cjs ui [--port 9200] [--no-browser] [--demo] [--verbose]
+ *   node pathsight.cjs ui [--port 9200] [--no-browser] [--demo] [--redact] [--verbose]
  *   node pathsight.cjs build [--force]
  *   node pathsight.cjs <pathsight command> [flags]   e.g. login, scan, scans
  *   node pathsight.cjs version
@@ -35,9 +35,12 @@ Usage:
   node pathsight.cjs <command> [arguments]
 
 Commands:
-  ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--verbose]
+  ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]
                          Start the web UI on 127.0.0.1 and open it in your browser
                          --demo uses a built-in hub-and-spoke estate (no AWS needed)
+                         --redact hides account IDs, ARNs, IPs, CIDRs and names
+  diagnostics [--redact] [--demo]
+                         Compact report of the last scan and every skipped call
   build [--force]        Build bin/pathsight (UI + engine); runs automatically when needed
   login --start-url <url> --region <region>
                          Sign in to AWS IAM Identity Center in your browser
@@ -165,7 +168,7 @@ function parseUiArgs(args) {
     else if (a === "--no-browser" || a === "--no-open") out.browser = false;
     else if (a === "--port") out.port = Number(args[++i]);
     else if (a.startsWith("--port=")) out.port = Number(a.slice(7));
-    else if (a === "--demo") out.passthrough.push(a);
+    else if (a === "--demo" || a === "--redact") out.passthrough.push(a);
     else if (a === "--verbose" || a === "-v") out.verbose = true;
     else return { error: `unknown option ${a}` };
   }
@@ -226,7 +229,7 @@ function openBrowser(url) {
 async function ui(args, log, err) {
   const opts = parseUiArgs(args);
   if (opts.help) { log(USAGE); return 0; }
-  if (opts.error) { err(`${opts.error}\nusage: node pathsight.cjs ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--verbose]\n`); return 2; }
+  if (opts.error) { err(`${opts.error}\nusage: node pathsight.cjs ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]\n`); return 2; }
   if (!(await portFree(opts.port))) { err(`Port ${opts.port} is in use. Pick another with --port, e.g. node pathsight.cjs ui --port ${opts.port + 1}\n`); return 1; }
   ensureBuilt(log);
 

@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/magnuscloud/pathsight/internal/diag"
 	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/redact"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 	"github.com/magnuscloud/pathsight/internal/version"
 )
@@ -36,6 +38,8 @@ type Server struct {
 	// AllowAnyHost turns off the loopback Host check (for a container with a
 	// deliberate bind address).
 	AllowAnyHost bool
+	// Redact makes every response redacted, whatever the request asks.
+	Redact bool
 }
 
 // New returns a server. ui may be nil when the UI is not built.
@@ -50,6 +54,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/info", s.info)
 	mux.HandleFunc("GET /api/v1/scans", s.scans)
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
+	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, errors.New("unknown API endpoint"))
@@ -61,7 +66,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name": "PathSight – Network & DNS Intelligence", "version": version.Version, "commit": version.Commit,
-		"readOnly": true, "demo": s.demo,
+		"readOnly": true, "demo": s.demo, "redact": s.Redact,
 	})
 }
 
@@ -87,6 +92,11 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 		case err != nil:
 			writeError(w, http.StatusInternalServerError, err)
 		default:
+			// ?redact=1 (or a server started with --redact) replaces account IDs,
+			// ARNs, IPs, CIDRs and names with stable placeholders.
+			if s.Redact || r.URL.Query().Get("redact") == "1" {
+				e = redact.Estate(e)
+			}
 			w.Header().Set("X-Scan-Id", id)
 			writeJSON(w, http.StatusOK, view(e))
 		}

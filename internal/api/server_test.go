@@ -93,3 +93,17 @@ func TestUIFallsBackToAppShellAndUnknownAPIIs404(t *testing.T) {
 		t.Errorf("unknown API: %d", w.Code)
 	}
 }
+
+func TestRedactQueryAndServerFlag(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	plain := do(h, "GET", "/api/v1/summary", "localhost").Body.String()
+	red := do(h, "GET", "/api/v1/summary?redact=1", "localhost").Body.String()
+	if !strings.Contains(plain, "111111111111") || strings.Contains(red, "111111111111") || !strings.Contains(red, "ACCT-") {
+		t.Errorf("?redact=1 should hide account ids:\n%s", red)
+	}
+	srv := New(demoSource{demo.Estate()}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), true)
+	srv.Redact = true
+	if body := do(srv.Handler(), "GET", "/api/v1/diagnostics", "localhost").Body.String(); strings.Contains(body, "111111111111") || strings.Contains(body, "net-hub") {
+		t.Errorf("--redact must redact everything the server returns:\n%s", body)
+	}
+}

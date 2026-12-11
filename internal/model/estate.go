@@ -465,7 +465,9 @@ type Estate struct {
 	Name      string    `json:"name"`
 	ScannedAt time.Time `json:"scannedAt"`
 	Demo      bool      `json:"demo,omitempty"`
-	Regions   []string  `json:"regions"`
+	// Redacted is set when identifying values were replaced (see internal/redact).
+	Redacted bool     `json:"redacted,omitempty"`
+	Regions  []string `json:"regions"`
 
 	Accounts []Account `json:"accounts"`
 	Skipped  []Skip    `json:"skipped,omitempty"`

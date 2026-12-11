@@ -14,12 +14,14 @@ import (
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/collect"
 	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/redact"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 )
 
 func newScanCommand() *cobra.Command {
 	var regions []string
 	var name string
+	var redactAll bool
 	cmd := &cobra.Command{
 		Use:   "scan",
 		Short: "Read every account and region into a saved snapshot (read-only)",
@@ -90,12 +92,17 @@ as skipped; a skipped check is never reported as passed.`,
 			if err != nil {
 				return err
 			}
-			printSummary(out, est)
+			shown := est
+			if redactAll {
+				shown = redact.Estate(est) // the saved snapshot is never redacted; only what is printed
+			}
+			printSummary(out, shown)
 			fmt.Fprintf(out, "\nSaved scan %s in %s (%s). Next: pathsight serve\n", id, e.paths.Scans, time.Since(start).Round(time.Second))
 			return nil
 		},
 	}
 	cmd.Flags().StringSliceVar(&regions, "regions", nil, "regions to scan (default: every enabled region)")
+	cmd.Flags().BoolVar(&redactAll, "redact", false, "redact account IDs, names, IPs and CIDRs in what is printed (the saved scan is unchanged)")
 	cmd.Flags().StringVar(&name, "name", "", "a name for this scan (default: the client file's name)")
 	return cmd
 }

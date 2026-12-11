@@ -50,16 +50,17 @@ func (s source) Scans() ([]snapshot.Info, error) {
 
 func newServeCommand() *cobra.Command {
 	var addr string
-	var useDemo, noOpen, verbose bool
+	var useDemo, noOpen, verbose, redactAll bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the read-only API and web UI on this machine",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return serve(cmd, addr, useDemo, noOpen, verbose)
+			return serve(cmd, addr, useDemo, noOpen, verbose, redactAll)
 		},
 	}
-	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on (loopback only unless --allow-remote)")
+	cmd.Flags().BoolVar(&redactAll, "redact", false, "always redact account IDs, ARNs, IPs, CIDRs and names in what the UI shows")
+	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on (loopback only)")
 	cmd.Flags().BoolVar(&useDemo, "demo", false, "serve the built-in demo estate; no AWS access needed")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "log every API request")
@@ -68,15 +69,16 @@ func newServeCommand() *cobra.Command {
 
 func newDemoCommand() *cobra.Command {
 	var addr string
-	var noOpen bool
+	var noOpen, redactAll bool
 	cmd := &cobra.Command{
 		Use:   "demo",
 		Short: "Serve the demo hub-and-spoke estate (same as serve --demo)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return serve(cmd, addr, true, noOpen, false)
+			return serve(cmd, addr, true, noOpen, false, redactAll)
 		},
 	}
+	cmd.Flags().BoolVar(&redactAll, "redact", false, "always redact identifying values")
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	return cmd
@@ -94,7 +96,7 @@ func isLoopbackAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose bool) error {
+func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll bool) error {
 	// Topology data is sensitive: refuse to listen beyond this machine.
 	if !isLoopbackAddr(addr) {
 		return fmt.Errorf("refusing to listen on %q: PathSight serves network topology and only listens on loopback (127.0.0.1, ::1 or localhost)", addr)
@@ -113,6 +115,7 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose bool) error
 		src.demo = demo.Estate()
 	}
 	srv := api.New(src, web.FS(), log, useDemo)
+	srv.Redact = redactAll
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

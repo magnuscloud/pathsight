@@ -41,6 +41,10 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
 - A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
 - Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
 
+## Sharing a screen or log safely
+
+The AWS side often sits on a client laptop, so feedback travels as photos of the screen. Turn on **Redact** (left of the UI, or start with `--redact`) and open **Diagnostics**: account IDs, ARNs, IPs, CIDRs (prefix lengths are kept), names and domains become stable placeholders such as `ACCT-03` and `NET-02/16`; resource IDs like `vpc-0abc` stay. The Diagnostics screen uses large type and numbers each failure (`S1`, `S2`...) so you can quote it. The terminal version is `pathsight diagnostics --redact`; `pathsight scan --redact` redacts what it prints (the saved scan is untouched).
+
 ## What is in the MVP (milestone 1 of the plan)
 
 | Done | Next milestones |

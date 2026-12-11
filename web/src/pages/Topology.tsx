@@ -1,10 +1,12 @@
 import { plural, roleLabel } from "../lib/format";
 import type { Estate, Summary } from "../lib/types";
 import { useApi } from "../lib/useApi";
+import { useRedact } from "../lib/redact";
 
 export default function Topology() {
-  const summary = useApi<Summary>("/api/v1/summary");
-  const estate = useApi<Estate>("/api/v1/estate");
+  const { url } = useRedact();
+  const summary = useApi<Summary>(url("/api/v1/summary"));
+  const estate = useApi<Estate>(url("/api/v1/estate"));
 
   if (summary.loading || estate.loading) return <p className="muted">Loading…</p>;
   if (summary.error || !summary.data || !estate.data) {

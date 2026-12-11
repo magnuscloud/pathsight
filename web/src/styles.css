@@ -22,3 +22,7 @@ h1 { margin:0 0 4px; } h2 { margin-top:28px; }
 table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; }
 th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
 th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.toggle { display:flex; gap:6px; align-items:center; width:100%; margin-bottom:6px; cursor:pointer; }
+.diag .big { font-size:22px; line-height:1.35; margin:6px 0; }
+.diag .issue { background:var(--card); border:1px solid var(--line); border-left:6px solid var(--bad); border-radius:8px; padding:10px 14px; margin:14px 0; }
+.diag .issue .msg { font-size:18px; margin:4px 0; word-break:break-word; }

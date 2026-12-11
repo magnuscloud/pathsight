@@ -66,8 +66,37 @@ export interface Estate {
 }
 
 export interface Info {
+  redact?: boolean;
   name: string;
   version: string;
   readOnly: boolean;
   demo: boolean;
+}
+
+export interface Issue {
+  code: string;
+  kind: "denied" | "error";
+  service: string;
+  call: string;
+  awsCode: string;
+  message: string;
+  count: number;
+  accounts: string[];
+  regions?: string[];
+}
+
+export interface Diagnostics {
+  version: string;
+  commit: string;
+  scan: string;
+  scannedAt: string;
+  redacted: boolean;
+  demo: boolean;
+  accounts: number;
+  unscanned: number;
+  regions: number;
+  counts: Record<string, number>;
+  denied: number;
+  errors: number;
+  issues: Issue[];
 }
