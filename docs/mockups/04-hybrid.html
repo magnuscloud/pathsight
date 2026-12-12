@@ -1,0 +1,26 @@
+<!doctype html><meta charset=utf-8><title>Hybrid Connectivity (mockup)</title><link rel=stylesheet href=app.css>
+<style>.mock{background:var(--warn);border:1px dashed #b8860b;padding:4px 10px;border-radius:6px;font-size:12px;margin:0 0 10px}
+svg text{font:12px system-ui,sans-serif;fill:var(--fg)} .legend span{margin-right:16px} .dash{stroke-dasharray:6 5}
+.card.sev{text-align:left} .sev-hi{border-left:4px solid #b42318} .sev-md{border-left:4px solid #b8860b} .sev-lo{border-left:4px solid #1a7f37}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px} .doc{background:#fff;color:#14232e;border:1px solid var(--line);padding:18px 26px;border-radius:6px}
+.doc h3{margin:.2em 0}</style>
+<div class="shell"><nav class="side"><div class="brand"><strong>PathSight</strong><span>Network &amp; DNS Intelligence</span></div><a class="">Connect AWS</a><a class="">Connect Azure</a><a class="">Topology</a><a class="">Path Analyzer</a><a class="">DNS Explorer</a><a class="active">Hybrid Connectivity</a><a class="">Findings</a><a class="">Reports</a><a class="">Diagnostics</a>
+<div class="foot"><span class="pill">read-only</span> <span class="pill demo">mockup</span></div></nav><main><section>
+<p class="mock"><b>MOCKUP</b> of a planned screen, drawn on made-up demo data. Not built yet; nothing on this page is computed.</p><h1>Hybrid Connectivity</h1><div class="filterbar"><span class="chips"><b>Stage</b><button class="chip on">prod <small>2</small></button><button class="chip">nonprod <small>1</small></button><button class="chip">sandbox <small>1</small></button></span>
+<span class="chips"><b>Region</b><button class="chip on">eu-west-1 <small>91</small></button><button class="chip">eu-central-1 <small>2</small></button></span></div>
+<h2>Direct Connect resilience <span class="pill">backlog</span></h2>
+<div class="cols"><div>
+<table><thead><tr><th>DX gateway</th><th>Locations</th><th>Connections</th><th>Tier</th></tr></thead><tbody>
+<tr><td>dxgw-01</td><td>1 (Dublin)</td><td>2 (LAG)</td><td><span class="status failed">Single location · 95%</span></td></tr>
+<tr><td>dxgw-dr</td><td>2</td><td>1 + 1</td><td><span class="status partial">High · 99.9%</span></td></tr></tbody></table>
+<p class="notice warn"><b>dxgw-01 → next tier (High, 99.9%):</b> add a connection at a second DX location.<br><b>dxgw-dr → Maximum (99.99%):</b> add a second connection at each of the two locations.</p>
+<p class="muted">Tiers follow the AWS Direct Connect resiliency models. Calculated from the scanned links, not a measured SLA.</p></div>
+<svg viewBox="0 0 520 260" width="100%" style="background:var(--card);border:1px solid var(--line);border-radius:8px">
+<g><rect x="20" y="100" width="110" height="56" rx="8" fill="var(--card)" stroke="#0b6aa2" stroke-width="2"/><text x="75.0" y="126.0" text-anchor="middle" font-weight="600">AWS</text><text x="75.0" y="142.0" text-anchor="middle" style="fill:var(--muted)">dxgw-01</text></g><g><rect x="390" y="30" width="110" height="50" rx="8" fill="var(--card)" stroke="#0b6aa2" stroke-width="2"/><text x="445.0" y="53.0" text-anchor="middle" font-weight="600">Dublin DX</text><text x="445.0" y="69.0" text-anchor="middle" style="fill:var(--muted)">existing</text></g><g><rect x="390" y="175" width="110" height="50" rx="8" fill="var(--card)" stroke="#888" stroke-width="2"/><text x="445.0" y="198.0" text-anchor="middle" font-weight="600">2nd location</text><text x="445.0" y="214.0" text-anchor="middle" style="fill:var(--muted)">missing</text></g>
+<line x1="130" y1="115" x2="390" y2="55" stroke="#0b6aa2" stroke-width="3"/><line x1="130" y1="140" x2="390" y2="60" stroke="#0b6aa2" stroke-width="3"/><line x1="130" y1="145" x2="390" y2="200" stroke="#888" stroke-width="2" class="dash"/>
+<text x="260" y="25" text-anchor="middle" style="fill:var(--muted)">2 links, 1 location</text><text x="20" y="245" style="fill:#888">dashed ghost link = what the next tier needs</text></svg></div>
+<h2>Virtual interfaces and BGP</h2><table><thead><tr><th>VIF</th><th>Type</th><th>BGP</th><th>Allowed prefixes</th></tr></thead><tbody>
+<tr><td>vif-aa11</td><td>transit</td><td><span class="status ok">up</span></td><td class="mono">10.20.0.0/16, 10.30.0.0/16</td></tr>
+<tr><td>vif-bb22</td><td>transit</td><td><span class="status failed">down</span></td><td class="mono">10.20.0.0/16</td></tr></tbody></table>
+<h2>VPN backup</h2><table><thead><tr><th>Connection</th><th>Tunnel 1</th><th>Tunnel 2</th><th>Routing</th></tr></thead><tbody><tr><td>vpn-02</td><td><span class="status ok">up</span></td><td><span class="status failed">down</span></td><td>BGP</td></tr></tbody></table>
+<h2>On-prem sites</h2><table><thead><tr><th>Site</th><th>CIDRs</th><th>Learned from</th></tr></thead><tbody><tr><td>DC1</td><td class="mono">10.50.0.0/16</td><td>BGP over DX and VPN</td></tr></tbody></table></section></main></div>

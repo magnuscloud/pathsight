@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8><title>Connect AWS (mockup)</title><link rel=stylesheet href=app.css>
+<style>.mock{background:var(--warn);border:1px dashed #b8860b;padding:4px 10px;border-radius:6px;font-size:12px;margin:0 0 10px}
+svg text{font:12px system-ui,sans-serif;fill:var(--fg)} .legend span{margin-right:16px} .dash{stroke-dasharray:6 5}
+.card.sev{text-align:left} .sev-hi{border-left:4px solid #b42318} .sev-md{border-left:4px solid #b8860b} .sev-lo{border-left:4px solid #1a7f37}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px} .doc{background:#fff;color:#14232e;border:1px solid var(--line);padding:18px 26px;border-radius:6px}
+.doc h3{margin:.2em 0}</style>
+<div class="shell"><nav class="side"><div class="brand"><strong>PathSight</strong><span>Network &amp; DNS Intelligence</span></div><a class="active">Connect AWS</a><a class="">Connect Azure</a><a class="">Topology</a><a class="">Path Analyzer</a><a class="">DNS Explorer</a><a class="">Hybrid Connectivity</a><a class="">Findings</a><a class="">Reports</a><a class="">Diagnostics</a>
+<div class="foot"><span class="pill">read-only</span> <span class="pill demo">mockup</span></div></nav><main><section>
+<p class="mock"><b>MOCKUP</b> of a planned screen, drawn on made-up demo data. Not built yet; nothing on this page is computed.</p><h1>Connect AWS</h1><p class="muted">Sign in with AWS IAM Identity Center (SSO), choose the accounts to scan and a read-only role for each. PathSight only reads.</p>
+<h2>1. Sign in</h2><p class="row"><span class="pill ok">signed in</span> <span class="muted">expires in 7 h</span></p><div class="filterbar"><span class="chips"><b>Stage</b><button class="chip on">prod <small>2</small></button><button class="chip">nonprod <small>1</small></button><button class="chip">sandbox <small>1</small></button></span>
+<span class="chips"><b>Region</b><button class="chip on">eu-west-1 <small>91</small></button><button class="chip">eu-central-1 <small>2</small></button></span></div>
+<h2>2. Choose accounts and roles</h2><table><thead><tr><th></th><th>Account</th><th>Stage</th><th>Role</th><th>Last scan</th><th></th></tr></thead><tbody>
+<tr><td>☑</td><td>net-hub<div class="mono muted">111111111111</div></td><td><select><option>auto (shared)</option></select></td><td><select><option>ReadOnly · read-only</option></select></td><td><span class="status ok">OK</span> just now</td><td><button>Rescan</button></td></tr>
+<tr><td>☑</td><td>prod-app<div class="mono muted">222222222222</div></td><td><select><option>prod (auto)</option></select></td><td><select><option>ReadOnly · read-only</option></select></td><td><span class="status ok">OK</span> 3 days ago</td><td><button>Rescan</button></td></tr>
+<tr><td>☑</td><td>nonprod-app<div class="mono muted">444444444444</div></td><td><select><option>nonprod (auto)</option></select></td><td><select><option>ReadOnly</option></select></td><td><span class="status partial">PARTIAL</span> 1 call not read</td><td><button>Rescan</button></td></tr>
+<tr><td>☑</td><td>audit<div class="mono muted">777777777777</div></td><td><select><option>auto</option></select></td><td><select><option>SecurityAudit</option></select></td><td><span class="status failed">FAILED</span><div class="errline">no read-only permission set</div></td><td><button>Rescan</button></td></tr></tbody></table>
+<h2>3. Scan</h2><p><button>Selection saved</button> <button class="primary">Scan 1 account (3 already done)</button> <button>Rescan all 4 selected</button></p></section></main></div>

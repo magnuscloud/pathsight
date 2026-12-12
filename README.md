@@ -77,6 +77,7 @@ Out of the MVP: Cloud WAN, security groups, NACLs, firewall rule evaluation, any
 ## Plans
 
 - [Azure support](docs/azure-plan.md)
+- [Planned screens (mockups)](docs/mockups/README.md)
 - [Backlog](docs/backlog.md) (DX resilience tiering)
 
 ## Layout

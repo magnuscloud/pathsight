@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>Connect Azure (mockup)</title><link rel=stylesheet href=app.css>
+<style>.mock{background:var(--warn);border:1px dashed #b8860b;padding:4px 10px;border-radius:6px;font-size:12px;margin:0 0 10px}
+svg text{font:12px system-ui,sans-serif;fill:var(--fg)} .legend span{margin-right:16px} .dash{stroke-dasharray:6 5}
+.card.sev{text-align:left} .sev-hi{border-left:4px solid #b42318} .sev-md{border-left:4px solid #b8860b} .sev-lo{border-left:4px solid #1a7f37}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px} .doc{background:#fff;color:#14232e;border:1px solid var(--line);padding:18px 26px;border-radius:6px}
+.doc h3{margin:.2em 0}</style>
+<div class="shell"><nav class="side"><div class="brand"><strong>PathSight</strong><span>Network &amp; DNS Intelligence</span></div><a class="">Connect AWS</a><a class="active">Connect Azure</a><a class="">Topology</a><a class="">Path Analyzer</a><a class="">DNS Explorer</a><a class="">Hybrid Connectivity</a><a class="">Findings</a><a class="">Reports</a><a class="">Diagnostics</a>
+<div class="foot"><span class="pill">read-only</span> <span class="pill demo">mockup</span></div></nav><main><section>
+<p class="mock"><b>MOCKUP</b> of a planned screen, drawn on made-up demo data. Not built yet; nothing on this page is computed.</p><h1>Connect Azure</h1><p class="muted">Sign in to Microsoft Entra ID, choose the subscriptions to scan. A Reader role is enough and safest. PathSight only reads.</p>
+<h2>1. Sign in</h2><p class="row"><span class="pill ok">signed in</span> <span>you@contoso.com</span><button>Refresh subscriptions</button><button>Sign out</button></p>
+<h2>2. Choose subscriptions</h2><table><thead><tr><th></th><th>Subscription</th><th>Your access</th><th>Stage</th><th>Last scan</th></tr></thead><tbody>
+<tr><td>☑</td><td>net-hub-sub<div class="mono muted">a1b2c3d4-…-0001</div></td><td><span class="status ok">Reader-level</span></td><td><select><option>auto</option></select></td><td><span class="status ok">OK</span> just now</td></tr>
+<tr><td>☑</td><td>prod-spoke<div class="mono muted">a1b2c3d4-…-0002</div></td><td><span class="status ok">Reader-level</span></td><td><select><option>prod</option></select></td><td><span class="status ok">OK</span> just now</td></tr>
+<tr><td>☐</td><td>finance-sub<div class="mono muted">a1b2c3d4-…-0004</div></td><td><span class="bad">may allow changes</span></td><td><select><option>auto</option></select></td><td class="muted">not scanned yet</td></tr></tbody></table>
+<h2>3. Scan</h2><p><button class="primary">Scan 2 subscriptions</button> <span class="muted">VNets, peering, route tables, Azure Firewall, Virtual WAN, VPN/ExpressRoute, Private DNS.</span></p></section></main></div>

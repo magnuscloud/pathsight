@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><title>DNS tracer (mockup)</title><link rel=stylesheet href=app.css>
+<style>.mock{background:var(--warn);border:1px dashed #b8860b;padding:4px 10px;border-radius:6px;font-size:12px;margin:0 0 10px}
+svg text{font:12px system-ui,sans-serif;fill:var(--fg)} .legend span{margin-right:16px} .dash{stroke-dasharray:6 5}
+.card.sev{text-align:left} .sev-hi{border-left:4px solid #b42318} .sev-md{border-left:4px solid #b8860b} .sev-lo{border-left:4px solid #1a7f37}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px} .doc{background:#fff;color:#14232e;border:1px solid var(--line);padding:18px 26px;border-radius:6px}
+.doc h3{margin:.2em 0}</style>
+<div class="shell"><nav class="side"><div class="brand"><strong>PathSight</strong><span>Network &amp; DNS Intelligence</span></div><a class="">Connect AWS</a><a class="">Connect Azure</a><a class="">Topology</a><a class="">Path Analyzer</a><a class="active">DNS Explorer</a><a class="">Hybrid Connectivity</a><a class="">Findings</a><a class="">Reports</a><a class="">Diagnostics</a>
+<div class="foot"><span class="pill">read-only</span> <span class="pill demo">mockup</span></div></nav><main><section>
+<p class="mock"><b>MOCKUP</b> of a planned screen, drawn on made-up demo data. Not built yet; nothing on this page is computed.</p><h1>DNS Explorer</h1><div class="filterbar"><span class="chips"><b>Stage</b><button class="chip on">prod <small>2</small></button><button class="chip">nonprod <small>1</small></button><button class="chip">sandbox <small>1</small></button></span>
+<span class="chips"><b>Region</b><button class="chip on">eu-west-1 <small>91</small></button><button class="chip">eu-central-1 <small>2</small></button></span></div>
+<div class="form"><label>From VPC<select><option>prod-app · vpc-prod</option></select></label><label>Name<input value="db01.corp.contoso.com"/></label><label>Type<select><option>A</option></select></label><button class="primary">Resolve</button></div>
+<p class="notice"><b>Result: forwarded to on-prem DNS (calculated)</b> · rule <span class="mono">corp.contoso.com → 10.50.0.2, 10.50.0.3</span> decides. The query leaves through the outbound endpoint and then uses the path below.</p>
+<h2>How the name is decided</h2><table><thead><tr><th>#</th><th>Step</th><th>Detail</th><th>Result</th></tr></thead><tbody>
+<tr><td>1</td><td>VPC DNS settings</td><td>enableDnsSupport on · DHCP options: AmazonProvidedDNS</td><td>uses Route 53 Resolver</td></tr>
+<tr><td>2</td><td>Private hosted zones</td><td>no zone matches corp.contoso.com for this VPC</td><td>no match</td></tr>
+<tr><td>3</td><td>Resolver rules</td><td>corp.contoso.com (forward) shared from net-hub, associated to vpc-prod</td><td><span class="status ok">match</span></td></tr>
+<tr><td>4</td><td>Outbound endpoint</td><td>rslvr-out-1 · 2 IPs, eu-west-1a and 1b</td><td>OK</td></tr>
+<tr><td>5</td><td>Network path to target</td><td>10.50.0.2 via tgw-hub → Direct Connect (see Path Analyzer)</td><td><span class="status partial">single DX link</span></td></tr>
+<tr><td>6</td><td>Target DNS server</td><td>10.50.0.2, 10.50.0.3</td><td class="muted">not checked: PathSight only reads</td></tr></tbody></table>
+<p class="notice warn"><b>Gap found:</b> vpc-nonprod has no Resolver rule for corp.contoso.com, so on-prem names do not resolve there. <a>Open finding F-014</a></p></section></main></div>
