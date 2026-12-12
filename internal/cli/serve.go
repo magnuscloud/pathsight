@@ -63,6 +63,9 @@ func (s source) Scans() ([]snapshot.Info, error) {
 	return s.store.List()
 }
 
+// demoAzure selects the Azure demo estate (set by --azure).
+var demoAzure bool
+
 func newServeCommand() *cobra.Command {
 	var addr string
 	var useDemo, noOpen, verbose, redactAll bool
@@ -77,6 +80,7 @@ func newServeCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&redactAll, "redact", false, "always redact account IDs, ARNs, IPs, CIDRs and names in what the UI shows")
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on (loopback only)")
 	cmd.Flags().BoolVar(&useDemo, "demo", false, "serve the built-in demo estate; no AWS access needed")
+	cmd.Flags().BoolVar(&demoAzure, "azure", false, "with --demo: use the Azure demo estate")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "log every API request")
 	return cmd
@@ -94,6 +98,7 @@ func newDemoCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&redactAll, "redact", false, "always redact identifying values")
+	cmd.Flags().BoolVar(&demoAzure, "azure", false, "use the Azure demo estate")
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	return cmd
@@ -128,6 +133,9 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	src := source{paths: paths, store: snapshot.NewStore(paths)}
 	if useDemo {
 		src.demo = demo.Estate()
+		if demoAzure {
+			src.demo = demo.AzureEstate()
+		}
 	}
 	srv := api.New(src, web.FS(), log, useDemo)
 	srv.Redact = redactAll

@@ -138,3 +138,22 @@ export interface SetupStatus {
   selected: number;
   scan: { running: boolean; done: number; total: number; cached: number; account?: string; error?: string; scanId?: string };
 }
+
+export interface AzureChoice {
+  id: string;
+  name: string;
+  tenantId: string;
+  access: "read-only" | "can change" | "unknown";
+  selected: boolean;
+  stage?: string;
+}
+
+export interface AzureStatus {
+  signedIn: boolean;
+  user?: string;
+  tenant?: string;
+  login: { active: boolean; userCode?: string; url?: string; expiresAt?: string; error?: string };
+  subscriptions: AzureChoice[];
+  selected: number;
+  error?: string;
+}

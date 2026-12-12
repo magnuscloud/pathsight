@@ -46,6 +46,10 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
 - A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
 - Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
 
+## Azure (milestone 1)
+
+`pathsight demo --azure` shows a small Azure hub-and-spoke demo. With a real sign-in, open **Connect Azure**: sign in with a device code, or choose "Use my existing az login" to borrow the token of an `az login` already on this computer (nothing is stored; only `az account show` and `az account get-access-token` are ever run). Subscriptions are listed with a Reader-level check, and you choose which to scan and can set a stage. Scanning Azure resources comes in the next milestone. Everything is read-only.
+
 ## Region and stage filters
 
 Every screen that shows scanned data has a Stage and Region filter bar (it also narrows the account list on Connect AWS). The choice is kept in the browser and follows you between pages.

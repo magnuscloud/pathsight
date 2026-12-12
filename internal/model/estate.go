@@ -12,8 +12,11 @@ import "time"
 // SchemaVersion is bumped when a saved snapshot cannot be read by older code.
 const SchemaVersion = 1
 
-// ProviderAWS is the only provider the MVP collects.
-const ProviderAWS = "aws"
+// Providers. AWS is collected today; Azure sign-in and discovery are being added.
+const (
+	ProviderAWS   = "aws"
+	ProviderAzure = "azure"
+)
 
 // Ref identifies one resource.
 type Ref struct {

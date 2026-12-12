@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/magnuscloud/pathsight/internal/azure"
 	"io"
 	"net/http"
 	"sort"
@@ -32,12 +33,16 @@ type Manager struct {
 	Auth  *auth.Auth
 	API   auth.Factory
 	Scan  ScanFunc // default: runscan.Run
+	// Azure signs in to Microsoft Entra ID; created on first use when nil.
+	Azure *azure.Client
 
-	mu     sync.Mutex
-	login  loginJob
-	scan   scanJob
-	cancel context.CancelFunc // of the login in progress
-	scanC  context.CancelFunc // of the scan in progress
+	mu       sync.Mutex
+	login    loginJob
+	scan     scanJob
+	cancel   context.CancelFunc // of the login in progress
+	scanC    context.CancelFunc // of the scan in progress
+	azLogin  azureLogin
+	azCancel context.CancelFunc
 }
 
 type loginJob struct {
@@ -124,6 +129,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"scan", m.startScan)
 	mux.HandleFunc("POST "+Prefix+"scan/cancel", m.cancelScan)
 	mux.HandleFunc("POST "+Prefix+"logout", m.logout)
+	m.azureRoutes(mux)
 	return mux
 }
 

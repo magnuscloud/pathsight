@@ -5,10 +5,12 @@ import Topology from "./pages/Topology";
 import Planned from "./pages/Planned";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
+import ConnectAzure from "./pages/ConnectAzure";
 import { useRedact } from "./lib/redact";
 
 const screens = [
   { path: "/connect", label: "Connect AWS" },
+  { path: "/connect-azure", label: "Connect Azure" },
   { path: "/topology", label: "Topology" },
   { path: "/path-analyzer", label: "Path Analyzer", blurb: "Pick a source and destination and see the forward and return path hop by hop, with the route that decided each hop, the firewall on the way, an asymmetry flag and a verdict. Every path is labelled “calculated”." },
   { path: "/dns", label: "DNS Explorer", blurb: "Resolve a name from a chosen VPC: which Resolver rule or hosted zone decides, and which network path the query takes." },
@@ -54,9 +56,10 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home demo={info.data?.demo} ready={info.data !== undefined} />} />
           <Route path="/connect" element={<Connect />} />
+          <Route path="/connect-azure" element={<ConnectAzure />} />
           <Route path="/topology" element={<Topology />} />
           <Route path="/diagnostics" element={<Diagnostics />} />
-          {screens.slice(2, -1).map((s) => (
+          {screens.slice(3, -1).map((s) => (
             <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
           ))}
           <Route path="*" element={<Navigate to="/topology" replace />} />

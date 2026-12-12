@@ -2,6 +2,7 @@ package demo
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/magnuscloud/pathsight/internal/model"
@@ -175,5 +176,43 @@ func TestDemoShowsPerAccountScanStatus(t *testing.T) {
 	}
 	if got[Hub] != "ok/live" || got[Data] != "ok/cache" || got[NonProd] != "partial/live" || got[Audit] != "failed/live" {
 		t.Errorf("per-account status: %v", got)
+	}
+}
+
+func TestAzureEstateIsSaneAndFlawed(t *testing.T) {
+	e := AzureEstate()
+	if e.Provider != "azure" || len(e.Accounts) != 4 || len(e.Peerings) != 2 || len(e.Firewalls) != 1 {
+		t.Fatalf("shape: %s %d %d %d", e.Provider, len(e.Accounts), len(e.Peerings), len(e.Firewalls))
+	}
+	for _, v := range e.VPCs {
+		if v.Provider != "azure" {
+			t.Errorf("VNet with provider %q", v.Provider)
+		}
+	}
+	// the dev spoke has no default route; prod has one through the firewall
+	def := map[string]bool{}
+	for _, rt := range e.RouteTables {
+		for _, r := range rt.Routes {
+			if r.Destination == "0.0.0.0/0" {
+				def[rt.Account] = true
+			}
+		}
+	}
+	if !def[AzProd] || def[AzNonProd] {
+		t.Errorf("default routes: %v", def)
+	}
+	for _, a := range e.Accounts {
+		if a.ID == AzLocked && (a.Scanned || a.Status != "failed") {
+			t.Errorf("locked subscription must show as failed: %+v", a)
+		}
+	}
+}
+
+func TestSummaryListsAreNeverNull(t *testing.T) {
+	b, _ := json.Marshal(model.Summarize(AzureEstate()))
+	for _, k := range []string{`"hubs":null`, `"onPrem":null`, `"regions":null`, `"accounts":null`} {
+		if strings.Contains(string(b), k) {
+			t.Errorf("summary has %s", k)
+		}
 	}
 }

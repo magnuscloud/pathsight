@@ -27,6 +27,17 @@ func Summarize(e *Estate) Summary {
 	}
 	s := Summary{Name: e.Name, Demo: e.Demo, ScannedAt: e.ScannedAt.UTC().Format("2006-01-02T15:04:05Z"), Regions: e.Regions,
 		Counts: c, Accounts: e.Accounts, Skipped: len(e.Skipped), OnPrem: e.OnPrem}
+	// Lists are never null in JSON, so the UI can always call .length on them.
+	s.Hubs = []string{}
+	if s.OnPrem == nil {
+		s.OnPrem = []OnPremSite{}
+	}
+	if s.Regions == nil {
+		s.Regions = []string{}
+	}
+	if s.Accounts == nil {
+		s.Accounts = []Account{}
+	}
 	for _, a := range e.Accounts {
 		if a.Role == RoleHub {
 			s.Hubs = append(s.Hubs, a.ID)
