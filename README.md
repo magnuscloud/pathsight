@@ -70,6 +70,11 @@ The AWS side often sits on a client laptop, so feedback travels as photos of the
 
 Out of the MVP: Cloud WAN, security groups, NACLs, firewall rule evaluation, any write call (including Reachability Analyzer and FIS).
 
+## Plans
+
+- [Azure support](docs/azure-plan.md)
+- [Backlog](docs/backlog.md) (DX resilience tiering)
+
 ## Layout
 
 ```
