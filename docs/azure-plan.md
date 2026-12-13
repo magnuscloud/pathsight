@@ -29,7 +29,7 @@ Out of scope at first: NSGs (same as AWS SGs/NACLs), Azure Firewall rule evaluat
 
 ## What you need in the sandbox
 - A subscription you own, and a user with Reader on it (Owner is fine, we only read).
-- A small test network that makes the screens interesting: a hub VNet and two spoke VNets with peering, a UDR sending 0.0.0.0/0 to an Azure Firewall, a VNet gateway or a Virtual WAN hub (gateways cost money and take 30 to 45 minutes to create; delete when done), a Private DNS zone linked to the VNets, and optionally a DNS Private Resolver. The sandbox (hub, two spokes, firewall, UDR, Private DNS, and optional gateway and resolver parts with their cost) is in [deploy/azure/sandbox](../deploy/azure/sandbox/README.md).
+- A small test network that makes the screens interesting: a hub VNet and two spoke VNets with peering, a UDR sending 0.0.0.0/0 to an Azure Firewall, a VNet gateway or a Virtual WAN hub (gateways cost money and take 30 to 45 minutes to create; delete when done), a Private DNS zone linked to the VNets, and optionally a DNS Private Resolver. The sandbox (hub, two spokes, firewall, UDR, Private DNS) is in [deploy/azure/sandbox](../deploy/azure/sandbox/README.md), and a separate hybrid sandbox for milestones 3 and 4 (VPN gateway with a deliberately down connection, Virtual WAN hub, DNS Private Resolver with a forwarding ruleset) is next to it, with its cost: about $1 an hour, so about $3 to $4 for a test sitting.
 - Entra tenant ID and which subscriptions to include. Your sign-in must be allowed to use device-code flow (some tenants block it; tell me if so).
 - Network access from the laptop to login.microsoftonline.com and management.azure.com.
 
