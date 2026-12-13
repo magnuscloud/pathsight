@@ -23,8 +23,7 @@ func azref(sub, region, id, name string) model.Ref {
 // AzureEstate returns a small Azure hub-and-spoke estate: a hub VNet with an
 // Azure Firewall, two spokes peered to it, and a subscription that could not be
 // read. One spoke deliberately has no route to the firewall. VNets are stored
-// as VPCs on the shared graph. Azure collectors for peering and firewalls come
-// with the next milestone; this estate shows the shape they will produce.
+// as VPCs on the shared graph, in the shape the Azure collectors produce.
 func AzureEstate() *model.Estate {
 	e := model.NewEstate("Fabrikam (Azure demo)")
 	e.Provider, e.Demo, e.Client = model.ProviderAzure, true, "fabrikam-demo"
@@ -62,10 +61,15 @@ func AzureEstate() *model.Estate {
 		sp := "/subscriptions/" + s.sub + "/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/" + s.name
 		e.Peerings = append(e.Peerings, model.Peering{Ref: azref(AzHub, AzRegion, hubID+"/virtualNetworkPeerings/to-"+s.name, "hub-to-"+s.name),
 			RequesterVPC: hubID, RequesterAccount: AzHub, RequesterRegion: AzRegion, RequesterCIDRs: []string{"10.0.0.0/16"},
-			AccepterVPC: sp, AccepterAccount: s.sub, AccepterRegion: AzRegion, AccepterCIDRs: []string{s.cidr}, State: "Connected"})
+			AccepterVPC: sp, AccepterAccount: s.sub, AccepterRegion: AzRegion, AccepterCIDRs: []string{s.cidr}, State: "connected",
+			AllowForwardedTraffic: true, AllowGatewayTransit: true})
 	}
-	e.Firewalls = append(e.Firewalls, model.Firewall{Ref: azref(AzHub, AzRegion, hubID+"/fw", "azfw-hub"), VPCID: hubID, Status: "Succeeded",
-		Policy: model.FirewallPolicySummary{Name: "fwpolicy-hub", StatefulRuleGroups: []string{"allow-web", "deny-all"}}})
+	fwID := "/subscriptions/" + AzHub + "/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/azfw-hub"
+	fwSubnet := hubID + "/subnets/AzureFirewallSubnet"
+	e.Subnets = append(e.Subnets, model.Subnet{Ref: azref(AzHub, AzRegion, fwSubnet, "AzureFirewallSubnet"), VPCID: hubID, CIDR: "10.0.1.0/26"})
+	e.Firewalls = append(e.Firewalls, model.Firewall{Ref: azref(AzHub, AzRegion, fwID, "azfw-hub"), VPCID: hubID, Status: "Succeeded", SKU: "Standard",
+		Endpoints: []model.FirewallEndpoint{{AZ: "1,2,3", SubnetID: fwSubnet, EndpointID: fwID + "/azureFirewallIpConfigurations/ipconfig", Status: "Succeeded", IP: "10.0.1.4"}},
+		Policy:    model.FirewallPolicySummary{Name: "fwpolicy-hub", StatefulRuleGroups: []string{"allow-web", "deny-all"}}})
 
 	collect.Finalize(e, nil)
 	return e
