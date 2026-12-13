@@ -46,9 +46,11 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
 - A missing permission or failed call is recorded as **skipped** and shown as such, never as passed.
 - Everything stays on your machine. Snapshots and the pasted-key file are mode `0600`, and the server refuses to listen on anything but loopback and answers only `localhost` Host headers (DNS-rebinding guard).
 
-## Azure (milestone 1)
+## Azure (milestones 1 and 2)
 
-`pathsight demo --azure` shows a small Azure hub-and-spoke demo. With a real sign-in, open **Connect Azure**: sign in with a device code, or choose "Use my existing az login" to borrow the token of an `az login` already on this computer (nothing is stored; only `az account show` and `az account get-access-token` are ever run). Subscriptions are listed with a Reader-level check, and you choose which to scan and can set a stage. Scanning Azure resources comes in the next milestone. Everything is read-only.
+`pathsight demo --azure` shows a small Azure hub-and-spoke demo. With a real sign-in, open **Connect Azure**: sign in with a device code, or choose "Use my existing az login" to borrow the token of an `az login` already on this computer (nothing is stored; only `az account show` and `az account get-access-token` are ever run). Subscriptions are listed with a Reader-level check, and you choose which to scan and can set a stage.
+
+Then press **Scan** on Connect Azure, or run `pathsight scan --azure`. PathSight reads VNets, subnets, VNet peerings (with their forwarding and gateway settings), route tables (UDRs) and Azure Firewalls (SKU, private IP, and the names of the firewall policy's rule collection groups, never the rules). Each subscription is cached with the same `ok` / `partial` / `failed` status as AWS accounts, and a denied call is recorded as skipped. Effective routes are calculated from the VNet, its peerings and its route table, because Azure only serves a NIC's effective routes through a POST action, which PathSight never calls. Everything is read-only: Reader is enough, and [deploy/azure](deploy/azure/README.md) has a narrower custom role and a small [sandbox](deploy/azure/sandbox/README.md) with its cost.
 
 ## Region and stage filters
 
