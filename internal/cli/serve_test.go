@@ -52,3 +52,19 @@ func TestLatestJoinsNewestAWSAndAzureScans(t *testing.T) {
 		t.Errorf("list: %+v", list)
 	}
 }
+
+func TestDemoHasAnEarlierScan(t *testing.T) {
+	src := source{paths: auth.Paths{Home: t.TempDir()}, demo: demo.Combined()}
+	src.earlier = demo.Earlier(src.demo)
+	list, err := src.Scans()
+	if err != nil || len(list) != 2 || list[1].ID != demo.EarlierID || !list[1].ScannedAt.Before(list[0].ScannedAt) {
+		t.Fatalf("scans: %+v %v", list, err)
+	}
+	e, id, err := src.Estate(demo.EarlierID)
+	if err != nil || id != demo.EarlierID || !e.ScannedAt.Equal(src.earlier.ScannedAt) {
+		t.Fatalf("earlier: %s %v", id, err)
+	}
+	if _, id, _ := src.Estate(""); id != "demo" {
+		t.Errorf("default scan %s", id)
+	}
+}

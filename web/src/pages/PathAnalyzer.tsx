@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import FilterBar from "../components/FilterBar";
 import { presetEnds, presetFromQuery, tracePath, type End } from "../lib/paths";
 import { useRedact } from "../lib/redact";
+import { mapLink } from "../lib/topology";
 import type { Hop, PathChoices, Preset, TracePath, TraceResult } from "../lib/types";
 import { useApi } from "../lib/useApi";
 
@@ -134,6 +135,7 @@ export default function PathAnalyzer() {
     run(ends.from, ends.to);
   };
   const r = asked ? result.data : undefined;
+  const flow = asked ? presetFromQuery(new URLSearchParams(asked.split("?")[1] ?? "")) : undefined;
 
   return (
     <section className="paths">
@@ -163,7 +165,9 @@ export default function PathAnalyzer() {
               {r.asymmetric && <> <span className="status tone-warn">⚠ asymmetric</span></>}
               {r.bypass && <> <span className="status tone-bad">bypasses {r.bypass}</span></>}
             </div>
-            <div className="muted small">Calculated from saved routes, not verified with live traffic.</div>
+            <div className="muted small">
+              Calculated from saved routes, not verified with live traffic. {flow && <Link to={mapLink({ ...flow, label: `${r.from.label} → ${r.to.label}` })}>Show on the map</Link>}
+            </div>
           </div>
           <PathTable title="Forward path" path={r.forward} />
           <PathTable title="Return path" path={r.return} />

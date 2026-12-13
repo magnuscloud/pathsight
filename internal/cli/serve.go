@@ -32,12 +32,16 @@ type source struct {
 	paths auth.Paths
 	store snapshot.Store
 	demo  *model.Estate // non-nil in demo mode
+	// earlier is the demo's scan of a week before, so Reports can compare.
+	earlier *model.Estate
 }
 
 func (s source) Estate(id string) (*model.Estate, string, error) {
 	var e *model.Estate
 	var err error
 	switch {
+	case s.demo != nil && id == demo.EarlierID && s.earlier != nil:
+		e = s.earlier
 	case s.demo != nil:
 		e, id = s.demo, "demo"
 	case id == "":
@@ -105,7 +109,11 @@ func (s source) combined(ids []string) (*model.Estate, error) {
 
 func (s source) Scans() ([]snapshot.Info, error) {
 	if s.demo != nil {
-		return []snapshot.Info{{ID: "demo", Name: s.demo.Name, ScannedAt: s.demo.ScannedAt, Accounts: len(s.demo.Accounts), Skipped: len(s.demo.Skipped), Demo: true}}, nil
+		list := []snapshot.Info{{ID: "demo", Name: s.demo.Name, ScannedAt: s.demo.ScannedAt, Accounts: len(s.demo.Accounts), Skipped: len(s.demo.Skipped), Demo: true, Provider: s.demo.Provider}}
+		if s.earlier != nil {
+			list = append(list, snapshot.Info{ID: demo.EarlierID, Name: s.earlier.Name, ScannedAt: s.earlier.ScannedAt, Accounts: len(s.earlier.Accounts), Skipped: len(s.earlier.Skipped), Demo: true, Provider: s.earlier.Provider})
+		}
+		return list, nil
 	}
 	return s.store.List()
 }
@@ -189,6 +197,7 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 		case demoAzure:
 			src.demo = demo.AzureEstate()
 		}
+		src.earlier = demo.Earlier(src.demo)
 	}
 	srv := api.New(src, web.FS(), log, useDemo)
 	srv.Redact = redactAll

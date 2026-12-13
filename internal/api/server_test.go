@@ -13,7 +13,9 @@ import (
 
 	"github.com/magnuscloud/pathsight/internal/demo"
 	"github.com/magnuscloud/pathsight/internal/model"
+	"github.com/magnuscloud/pathsight/internal/report"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/topology"
 	"github.com/magnuscloud/pathsight/internal/trace"
 )
 
@@ -246,5 +248,93 @@ func TestRedactedTraceRoundTrip(t *testing.T) {
 	w = do(h, "GET", "/api/v1/paths/trace?redact=1&"+url.Values{"from": {c.Presets[0].From}, "fromVpc": {c.Presets[0].FromVPC}, "to": {c.Presets[0].To}, "toVpc": {c.Presets[0].ToVPC}}.Encode(), "localhost")
 	if !strings.Contains(w.Body.String(), `"bypass":"NAME-`) {
 		t.Errorf("redacted bypass: %s", w.Body.String())
+	}
+}
+
+func TestTopologyGraph(t *testing.T) {
+	h := newTestServer(demoSource{demo.Combined()})
+	w := do(h, "GET", "/api/v1/topology/graph", "localhost")
+	var m topology.Map
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != 200 {
+		t.Fatalf("graph: %d %v", w.Code, err)
+	}
+	if len(m.Nodes) < 20 || len(m.Edges) < 20 || m.Overlay != nil {
+		t.Errorf("graph has %d nodes, %d edges, overlay %v", len(m.Nodes), len(m.Edges), m.Overlay)
+	}
+	if strings.Contains(w.Body.String(), `"refs"`) {
+		t.Error("node refs should stay on the server")
+	}
+	// The cross-cloud preset, redacted, still lands on the map.
+	w = do(h, "GET", "/api/v1/paths/options?redact=1", "localhost")
+	var c trace.Choices
+	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil {
+		t.Fatal(err)
+	}
+	p := c.Presets[0]
+	q := url.Values{"redact": {"1"}, "label": {p.Label}, "from": {p.From}, "fromVpc": {p.FromVPC}, "to": {p.To}, "toVpc": {p.ToVPC}}
+	w = do(h, "GET", "/api/v1/topology/graph?"+q.Encode(), "localhost")
+	m = topology.Map{}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != 200 || m.Overlay == nil {
+		t.Fatalf("redacted overlay: %d %v %s", w.Code, err, w.Body.String())
+	}
+	if len(m.Overlay.Forward.Nodes) < 8 || !m.Overlay.Asymmetric {
+		t.Errorf("overlay %+v", m.Overlay)
+	}
+	for _, l := range []string{"10.20.", "10.201.", "vnet-prod", "prod-app", "Contoso", "Fabrikam", "azfw-hub", "Data centre", "hub-tgw"} {
+		if strings.Contains(w.Body.String(), l) {
+			t.Errorf("redacted map leaks %q", l)
+		}
+	}
+	if w := do(h, "GET", "/api/v1/topology/graph?from=nope&to=10.0.0.1", "localhost"); w.Code != 400 {
+		t.Errorf("bad source: %d", w.Code)
+	}
+}
+
+type twoScans struct{ cur, old *model.Estate }
+
+func (s twoScans) Estate(id string) (*model.Estate, string, error) {
+	switch id {
+	case "", "now":
+		return s.cur, "now", nil
+	case "old":
+		return s.old, "old", nil
+	}
+	return nil, "", snapshot.ErrNotFound
+}
+func (twoScans) Scans() ([]snapshot.Info, error) { return nil, nil }
+
+func TestReportAndCompare(t *testing.T) {
+	cur := demo.Combined()
+	h := newTestServer(twoScans{cur, demo.Earlier(cur)})
+	w := do(h, "GET", "/api/v1/report", "localhost")
+	var r report.Report
+	if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil || w.Code != 200 || !strings.Contains(r.Markdown, "## 1. Summary") {
+		t.Fatalf("report: %d %v", w.Code, err)
+	}
+	w = do(h, "GET", "/api/v1/report?redact=1", "localhost")
+	for _, l := range []string{"vnet-prod", "prod-app", "Contoso", "Fabrikam", "10.20.", "Data centre"} {
+		if strings.Contains(w.Body.String(), l) {
+			t.Errorf("redacted report leaks %q", l)
+		}
+	}
+	w = do(h, "GET", "/api/v1/report/compare?base=old", "localhost")
+	var d report.Diff
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || w.Code != 200 || len(d.New) == 0 || len(d.Resolved) == 0 || len(d.NowScanned) != 2 {
+		t.Fatalf("compare: %d %v %+v", w.Code, err, d)
+	}
+	if d.Base.ID != "old" || d.Current.ID != "now" {
+		t.Errorf("ids %s %s", d.Base.ID, d.Current.ID)
+	}
+	w = do(h, "GET", "/api/v1/report/compare?base=old&redact=1", "localhost")
+	for _, l := range []string{"shared-services", "dev-spoke", "Contoso"} {
+		if strings.Contains(w.Body.String(), l) {
+			t.Errorf("redacted compare leaks %q", l)
+		}
+	}
+	if w := do(h, "GET", "/api/v1/report/compare", "localhost"); w.Code != 400 {
+		t.Errorf("no base: %d", w.Code)
+	}
+	if w := do(h, "GET", "/api/v1/report/compare?base=gone", "localhost"); w.Code != 404 {
+		t.Errorf("unknown base: %d", w.Code)
 	}
 }

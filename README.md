@@ -58,6 +58,14 @@ Then press **Scan** on Connect Azure, or run `pathsight scan --azure`. PathSight
 
 **Path Analyzer** traces a flow between a VPC or VNet, an on-prem site and the internet: the forward and return path hop by hop, the route that decided each hop, the firewall on the way, links crossed, and a verdict labelled *calculated*. It flags asymmetric paths and firewalls that only one direction goes through, and shows a hop behind an unscanned account as **unknown**, never as reachable. With an AWS scan and an Azure scan saved, the newest of each are joined, so AWS to Azure paths over on-prem can be traced (`pathsight demo --both` shows this). **Findings** lists what the rules (versioned, ruleset `2026.12.1`) found, by severity, with evidence, impact, a fix and a link to trace the path; checks that had nothing to look at are listed as skipped, never as passed. See [Paths and findings](docs/azure-plan.md#paths-and-findings-milestone-5).
 
+## Topology map and Reports
+
+**Topology** opens with a map of the estate in columns: networks, hubs (Transit Gateways, Virtual WAN hubs, hub VNets), inspection and egress, gateways, hybrid links (Direct Connect, ExpressRoute, VPN) and on-prem sites and the internet. Each box and line has a status, and a network in an account that was not scanned is drawn as **unknown**. Pick a flow (or press **Show on the map** in Path Analyzer) and its forward and return path are drawn on the map, with asymmetry and firewall bypass called out. Click a box for its details. The inventory cards and tables follow below the map.
+
+**Reports** builds a network resilience report from the current scan: summary, topology, hybrid connectivity tiers, findings with evidence, impact and fix, and the checks that were not run. Export it as Markdown, or print it to PDF; turn on the redacted copy before sharing it. **Saved scans** lists earlier scans, and **Compare** shows what changed against one: new and resolved findings, accounts now scanned or no longer scanned, and networks added or removed. The demo includes an earlier scan, a week older, to compare with. The API is `GET /api/v1/topology/graph`, `GET /api/v1/report` and `GET /api/v1/report/compare?base=<scan id>`.
+
+In demo mode sign-in is switched off, so Connect AWS and Connect Azure show the demo's accounts or subscriptions read-only, with stage, access and last-scan status, as the picker shows them after a scan.
+
 ## Region and stage filters
 
 Every screen that shows scanned data has a Stage and Region filter bar (it also narrows the account list on Connect AWS). The choice is kept in the browser and follows you between pages.
@@ -76,8 +84,8 @@ The AWS side often sits on a client laptop, so feedback travels as photos of the
 | SSO / STS sign-in, Wayfinder client files | The five flow types (cloud→on-prem, on-prem→cloud, internet egress and cross-account done; internet ingress needs load balancer and public IP tracing) |
 | Multi-account, multi-region discovery (6×6 worker pool, partial results) | DNS resolver: which rule or zone answers a name from a VPC (done: DNS Explorer) |
 | One typed graph: VPC core, Transit Gateway (attachments, route tables, associations, propagations, routes, prefix lists, RAM, peering), Direct Connect (links, LAGs, VIFs + BGP, DX gateways, allowed prefixes, proposals), VPN, Network Firewall, load balancers, CloudFront, Route 53 and Resolver | Findings engine (versioned rules) (done) |
-| Hub / spoke role detection with overrides, on-prem boundaries derived from BGP | Topology map (Cytoscape); the Hybrid and DNS screens are done |
-| Snapshots, read-only API, UI shell with the estate overview | Markdown / PDF reports, Connect-AWS setup page in the UI |
+| Hub / spoke role detection with overrides, on-prem boundaries derived from BGP | Topology map with flow overlays (done); the Hybrid and DNS screens are done |
+| Snapshots, read-only API, UI shell with the estate overview | Markdown / PDF reports with scan compare (done), Connect-AWS setup page in the UI (done) |
 | Demo estate, tests with AWS fakes | |
 
 Out of the MVP: Cloud WAN, security groups, NACLs, firewall rule evaluation, any write call (including Reachability Analyzer and FIS).
@@ -85,7 +93,7 @@ Out of the MVP: Cloud WAN, security groups, NACLs, firewall rule evaluation, any
 ## Plans
 
 - [Azure support](docs/azure-plan.md)
-- [Planned screens (mockups)](docs/mockups/README.md)
+- [Screen mockups](docs/mockups/README.md)
 - [Backlog](docs/backlog.md) (DX resilience tiering)
 
 ## Layout
@@ -98,6 +106,8 @@ internal/collect     read-only AWS collectors, scan orchestrator, finalize (dedu
 internal/demo        the demo estates (AWS, Azure, and both joined)
 internal/trace       the path tracer (Path Analyzer)
 internal/findings    the findings rules
+internal/topology    the topology map and flow overlays
+internal/report      the resilience report and scan compare
 internal/resolve     the DNS resolver (DNS Explorer)
 internal/hybrid      the hybrid connectivity view
 internal/snapshot    saved scans

@@ -21,9 +21,11 @@ import (
 	"github.com/magnuscloud/pathsight/internal/hybrid"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
+	"github.com/magnuscloud/pathsight/internal/report"
 	"github.com/magnuscloud/pathsight/internal/resolve"
 	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/topology"
 	"github.com/magnuscloud/pathsight/internal/trace"
 	"github.com/magnuscloud/pathsight/internal/version"
 )
@@ -72,17 +74,20 @@ func (s *Server) Handler() http.Handler {
 		return resolve.Resolve(e, q.Get("vpc"), q.Get("name"), q.Get("type"))
 	}))
 	mux.HandleFunc("GET /api/v1/paths/options", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return trace.Options(e), nil }))
-	mux.HandleFunc("GET /api/v1/paths/trace", s.computed(func(e *model.Estate, q url.Values) (any, error) {
-		from, err := trace.ParseEndpoint(e, q.Get("from"), q.Get("fromVpc"), q.Get("fromSite"))
-		if err != nil {
-			return nil, fmt.Errorf("source: %w", err)
+	mux.HandleFunc("GET /api/v1/paths/trace", s.computed(func(e *model.Estate, q url.Values) (any, error) { return traceQuery(e, q) }))
+	mux.HandleFunc("GET /api/v1/topology/graph", s.computed(func(e *model.Estate, q url.Values) (any, error) {
+		g := topology.Build(e)
+		if q.Get("from") == "" && q.Get("fromVpc") == "" && q.Get("fromSite") == "" {
+			return topology.Map{Graph: g}, nil
 		}
-		to, err := trace.ParseEndpoint(e, q.Get("to"), q.Get("toVpc"), q.Get("toSite"))
+		r, err := traceQuery(e, q)
 		if err != nil {
-			return nil, fmt.Errorf("destination: %w", err)
+			return nil, err
 		}
-		return trace.Trace(e, from, to), nil
+		return topology.Place(g, q.Get("label"), r), nil
 	}))
+	mux.HandleFunc("GET /api/v1/report", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return report.Build(e), nil }))
+	mux.HandleFunc("GET /api/v1/report/compare", s.compare)
 	mux.HandleFunc("GET /api/v1/findings", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return findings.Build(e), nil }))
 	mux.HandleFunc("GET /api/v1/hybrid", s.estate(func(e *model.Estate) any { return hybrid.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
@@ -320,4 +325,62 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+// traceQuery calculates the flow named by the from/to query parameters.
+func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
+	from, err := trace.ParseEndpoint(e, q.Get("from"), q.Get("fromVpc"), q.Get("fromSite"))
+	if err != nil {
+		return trace.Result{}, fmt.Errorf("source: %w", err)
+	}
+	to, err := trace.ParseEndpoint(e, q.Get("to"), q.Get("toVpc"), q.Get("toSite"))
+	if err != nil {
+		return trace.Result{}, fmt.Errorf("destination: %w", err)
+	}
+	return trace.Trace(e, from, to), nil
+}
+
+// compare answers what changed between an earlier saved scan (?base=<id>) and
+// the current one (?scan=<id>, or the default). With redaction on, both scans
+// are compared as they are and the answer is redacted on the way out, with
+// placeholders drawn from both scans.
+func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	base := q.Get("base")
+	if base == "" {
+		writeError(w, http.StatusBadRequest, errors.New("base: name an earlier scan to compare with"))
+		return
+	}
+	filter := model.Filter{Regions: model.ParseList(q.Get("region")), Stages: model.ParseList(q.Get("stage"))}
+	load := func(id string) (*model.Estate, string, bool) {
+		e, got, err := s.src.Estate(id)
+		switch {
+		case errors.Is(err, snapshot.ErrNotFound):
+			writeError(w, http.StatusNotFound, fmt.Errorf("no saved scan %q", id))
+			return nil, "", false
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, err)
+			return nil, "", false
+		}
+		return filter.Apply(e), got, true
+	}
+	cur, curID, ok := load(q.Get("scan"))
+	if !ok {
+		return
+	}
+	old, baseID, ok := load(base)
+	if !ok {
+		return
+	}
+	w.Header().Set("X-Scan-Id", curID)
+	out := report.Compare(cur, old, curID, baseID)
+	if s.Redact || q.Get("redact") == "1" {
+		// Placeholders come from both scans, names included.
+		keys := model.Combine(cur, old)
+		keys.Name = cur.Name
+		keys.OnPrem = append(keys.OnPrem, model.OnPremSite{Name: old.Name})
+		writeJSON(w, http.StatusOK, redact.For(keys).View(out))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

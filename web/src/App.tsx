@@ -6,7 +6,7 @@ import Hybrid from "./pages/Hybrid";
 import DNSExplorer from "./pages/DNSExplorer";
 import PathAnalyzer from "./pages/PathAnalyzer";
 import Findings from "./pages/Findings";
-import Planned from "./pages/Planned";
+import Reports from "./pages/Reports";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
 import ConnectAzure from "./pages/ConnectAzure";
@@ -16,11 +16,11 @@ const screens = [
   { path: "/connect", label: "Connect AWS" },
   { path: "/connect-azure", label: "Connect Azure" },
   { path: "/topology", label: "Topology" },
-  { path: "/path-analyzer", label: "Path Analyzer", built: true },
-  { path: "/dns", label: "DNS Explorer", built: true },
-  { path: "/hybrid", label: "Hybrid Connectivity", built: true },
-  { path: "/findings", label: "Findings", built: true },
-  { path: "/reports", label: "Reports", blurb: "Markdown and PDF report with diagrams, plus saved scans to compare." },
+  { path: "/path-analyzer", label: "Path Analyzer" },
+  { path: "/dns", label: "DNS Explorer" },
+  { path: "/hybrid", label: "Hybrid Connectivity" },
+  { path: "/findings", label: "Findings" },
+  { path: "/reports", label: "Reports" },
   { path: "/diagnostics", label: "Diagnostics" },
 ];
 
@@ -67,9 +67,7 @@ export default function App() {
           <Route path="/dns" element={<DNSExplorer />} />
           <Route path="/path-analyzer" element={<PathAnalyzer />} />
           <Route path="/findings" element={<Findings />} />
-          {screens.slice(3, -1).filter((s) => !s.built).map((s) => (
-            <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
-          ))}
+          <Route path="/reports" element={<Reports />} />
           <Route path="*" element={<Navigate to="/topology" replace />} />
         </Routes>
       </main>

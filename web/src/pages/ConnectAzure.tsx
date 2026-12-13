@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { get, post } from "../lib/api";
 import { ago, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
+import DemoAccounts from "../components/DemoAccounts";
 import type { AzureStatus, Info, ScanCache } from "../lib/types";
 
 const API = "/api/v1/setup/azure/";
@@ -60,6 +61,7 @@ export default function ConnectAzure() {
       <section>
         <h1>Connect Azure</h1>
         <p className="notice">This is a demo estate, so sign-in is switched off. Start PathSight without <code>--demo</code> to connect your own Azure subscriptions.</p>
+        <DemoAccounts cloud="azure" />
       </section>
     );
   }

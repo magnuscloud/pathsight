@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { get, post } from "../lib/api";
 import { ago, looksReadOnly, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
+import DemoAccounts from "../components/DemoAccounts";
 import { useFilters } from "../lib/filters";
 import FilterBar from "../components/FilterBar";
 import type { Info, SetupAccount, SetupStatus } from "../lib/types";
@@ -86,6 +87,7 @@ export default function Connect() {
       <section>
         <h1>Connect AWS</h1>
         <p className="notice">This is the demo estate, so sign-in is switched off. Start PathSight without <code>--demo</code> to connect your own AWS accounts.</p>
+        <DemoAccounts cloud="aws" />
       </section>
     );
   }

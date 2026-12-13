@@ -65,6 +65,7 @@ export interface TGWAttachment {
 
 export interface Estate {
   schema: number;
+  provider?: string;
   name: string;
   demo?: boolean;
   scannedAt: string;
@@ -280,3 +281,96 @@ export interface Finding {
 }
 export interface FindingCheck { rule: string; title: string; ran: boolean; reason?: string; found: number }
 export interface FindingsReport { ruleset: string; counts: Record<Severity, number>; findings: Finding[]; checks: FindingCheck[] }
+
+/** Topology map (GET /api/v1/topology/graph). */
+export interface TopoDetail { label: string; value: string }
+export interface TopoNode {
+  id: string;
+  label: string;
+  sub?: string;
+  kind: "network" | "unscanned" | "hidden" | "hub" | "firewall" | "egress" | "gateway" | "link" | "site" | "internet";
+  provider?: string;
+  column: number;
+  status: "ok" | "warn" | "down" | "unknown";
+  details?: TopoDetail[];
+}
+export interface TopoEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind: "routed" | "firewall" | "down" | "unknown";
+  label?: string;
+  details?: TopoDetail[];
+}
+export interface TopoRoute { nodes: string[] | null; edges: string[] | null; verdict: string }
+export interface TopoOverlay {
+  label: string;
+  flow: string;
+  verdict: string;
+  summary: string;
+  asymmetric: boolean;
+  bypass?: string;
+  forward: TopoRoute;
+  return: TopoRoute;
+  notes?: string[];
+}
+export interface TopoMap {
+  columns: string[];
+  nodes: TopoNode[];
+  edges: TopoEdge[];
+  counts: { accounts: number; scanned: number; networks: number; hubs: number; firewalls: number; links: number; down: number; unknown: number };
+  notes?: string[];
+  overlay?: TopoOverlay;
+}
+
+/** A saved scan (GET /api/v1/scans). */
+export interface SavedScan {
+  id: string;
+  name: string;
+  scannedAt: string;
+  accounts: number;
+  skipped: number;
+  demo?: boolean;
+  bytes?: number;
+  provider?: string;
+}
+
+/** The resilience report (GET /api/v1/report). */
+export interface ReportLink { provider: string; name: string; tier: string; links: number; locations: string; next?: string }
+export interface ResilienceReport {
+  title: string;
+  name: string;
+  provider: string;
+  scannedAt: string;
+  demo?: boolean;
+  ruleset: string;
+  accounts: number;
+  scanned: number;
+  unscanned: string[];
+  summary: string;
+  counts: Record<Severity, number>;
+  topology: TopoMap["counts"];
+  hubs: string[];
+  firewalls: string[];
+  sites: string[];
+  hybrid: ReportLink[];
+  findings: Finding[];
+  skippedChecks: FindingCheck[];
+  markdown: string;
+}
+
+/** Two saved scans compared (GET /api/v1/report/compare). */
+export interface ScanRef { id: string; name: string; scannedAt: string; accounts: number; scanned: number }
+export interface ScanDiff {
+  base: ScanRef;
+  current: ScanRef;
+  new: Finding[];
+  resolved: Finding[];
+  unchanged: number;
+  nowScanned: string[];
+  noLongerScanned: string[];
+  networksAdded: string[];
+  networksRemoved: string[];
+  summary: string;
+  note?: string;
+}
