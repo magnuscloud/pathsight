@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/magnuscloud/pathsight/internal/azure"
 	"github.com/magnuscloud/pathsight/internal/model"
 )
 
@@ -27,6 +28,11 @@ func Finalize(e *model.Estate, pinned map[string]string) {
 	DetectRoles(e, pinned)
 	model.AssignStages(e, nil)
 	sortEstate(e)
+	if e.Provider == model.ProviderAzure {
+		for i := range e.Subnets {
+			e.Subnets[i].EffectiveRoutes = azure.EffectiveRoutes(e, e.Subnets[i].ID)
+		}
+	}
 }
 
 // resolveAZs fills in AZs for VPC attachments, resolver endpoints and
@@ -167,7 +173,11 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 		mark(g.Owner, model.RoleHub, "owns Direct Connect gateway "+g.ID)
 	}
 	for _, f := range e.Firewalls {
-		mark(f.Account, model.RoleInspection, "owns Network Firewall "+f.Name)
+		kind := "Network Firewall"
+		if f.Provider == model.ProviderAzure {
+			kind = "Azure Firewall"
+		}
+		mark(f.Account, model.RoleInspection, "owns "+kind+" "+f.Name)
 	}
 	natVPC := map[string]bool{}
 	for _, n := range e.NATs {

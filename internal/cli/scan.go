@@ -136,6 +136,7 @@ func printSummary(out interface{ Write([]byte) (int, error) }, e *model.Estate) 
 	if e.Provider == model.ProviderAzure {
 		fmt.Fprintf(out, "\n%d VNets, %d subnets, %d peerings, %d route tables, %d Azure Firewalls.\n",
 			s.Counts["vpcs"], s.Counts["subnets"], s.Counts["peerings"], s.Counts["routeTables"], s.Counts["firewalls"])
+		printInternetRoutes(out, e)
 	} else {
 		fmt.Fprintf(out, "\n%d VPCs, %d Transit Gateways, %d attachments, %d Direct Connect links, %d firewalls, %d hosted zones.\n",
 			s.Counts["vpcs"], s.Counts["transitGateways"], s.Counts["tgwAttachments"], s.Counts["dxConnections"], s.Counts["firewalls"], s.Counts["hostedZones"])
@@ -143,6 +144,67 @@ func printSummary(out interface{ Write([]byte) (int, error) }, e *model.Estate) 
 	if s.Skipped > 0 {
 		fmt.Fprintf(out, "%d calls or accounts were skipped (missing permission or error); they are listed in the UI and never counted as passed.\n", s.Skipped)
 	}
+}
+
+// printInternetRoutes shows where each Azure subnet's internet traffic goes,
+// from the calculated effective routes. They are worked out from the route
+// tables and peerings the scan read; Azure's own effective routes come from a
+// POST action that PathSight never calls.
+func printInternetRoutes(out interface{ Write([]byte) (int, error) }, e *model.Estate) {
+	vnets := map[string]string{}
+	for _, v := range e.VPCs {
+		vnets[strings.ToLower(v.ID)] = v.Name
+	}
+	fws := map[string]string{}
+	for _, f := range e.Firewalls {
+		for _, ep := range f.Endpoints {
+			if ep.IP != "" {
+				fws[ep.IP] = f.Name
+			}
+		}
+	}
+	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	n := 0
+	for _, sn := range e.Subnets {
+		if len(sn.EffectiveRoutes) == 0 {
+			continue
+		}
+		if n == 0 {
+			fmt.Fprintln(out, "\nInternet traffic (0.0.0.0/0) per subnet, calculated from route tables and peerings:")
+			fmt.Fprintln(tw, "VNET\tSUBNET\tGOES TO\tFROM")
+		}
+		n++
+		to, from := "nowhere (no route)", ""
+		for _, r := range sn.EffectiveRoutes {
+			if r.Destination != "0.0.0.0/0" || r.State != "active" {
+				continue
+			}
+			from = "system route"
+			if r.Origin == azure.OriginUser {
+				from = "route table"
+			}
+			switch r.TargetKind {
+			case "igw":
+				to = "internet directly"
+			case "blackhole":
+				to = "dropped"
+			case "appliance":
+				to = "appliance " + r.TargetID
+				if name, ok := fws[r.TargetID]; ok {
+					to = "firewall " + name + " (" + r.TargetID + ")"
+				}
+			default:
+				to = strings.TrimSpace(r.TargetKind + " " + r.TargetID)
+			}
+			break
+		}
+		vnet := vnets[strings.ToLower(sn.VPCID)]
+		if vnet == "" {
+			vnet = sn.VPCID
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", vnet, sn.Name, to, from)
+	}
+	_ = tw.Flush()
 }
 
 func newScansCommand() *cobra.Command {

@@ -1,6 +1,6 @@
-# PathSight Azure sandbox (not deployed yet)
+# PathSight Azure sandbox
 
-A small hub-and-spoke network to test PathSight's Azure scan end to end. Nothing here has been created; the commands below are run by you, with your own `az login`, when you decide to.
+A small hub-and-spoke network to test PathSight's Azure scan end to end. The commands below run with your own `az login`. It was first run on 13 Dec 2026: all four checks below matched, and the resource group was deleted the same sitting (about $0.40).
 
 ## What it creates (one resource group)
 
@@ -64,4 +64,4 @@ If step 1 is refused on your subscription type, stop there and check the credit 
 - 3 VNets, peerings between the hub and each spoke (connected, forwarded traffic allowed), the hub subscription detected as the hub.
 - Route table `pathsight-rt-spoke-a` sending `0.0.0.0/0` to the firewall's private IP; spoke B with no route table.
 - `pathsight-fw` (Basic, its private IP) with policy `pathsight-fwpolicy` and the group name `rcg-baseline` only, no rules.
-- Calculated effective routes: spoke A's internet traffic goes to the firewall, spoke B's straight out.
+- Calculated effective routes: spoke A's internet traffic goes to the firewall, spoke B's straight out. `pathsight scan --azure` prints this per subnet, and the saved scan keeps every subnet's routes under `effectiveRoutes`.

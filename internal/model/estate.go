@@ -108,6 +108,10 @@ type Subnet struct {
 	CIDR  string `json:"cidr"`
 	// Public is true when the subnet's route table sends 0.0.0.0/0 to an IGW.
 	Public bool `json:"public,omitempty"`
+	// EffectiveRoutes (Azure only) are calculated from the route tables and
+	// peerings the scan read, not read from Azure; overridden routes keep
+	// State "invalid". Longest prefix first.
+	EffectiveRoutes []Route `json:"effectiveRoutes,omitempty"`
 }
 
 // Route is one route of a VPC or Transit Gateway route table. Destination is
