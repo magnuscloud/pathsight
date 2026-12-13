@@ -66,3 +66,48 @@ func TestRedactIsStableAndDoesNotChangeInput(t *testing.T) {
 		}
 	}
 }
+
+// Azure: subscription GUIDs, resource groups, resource names and the user in
+// error messages are replaced; resource types and Azure's own subnet names
+// stay; the same resource gets the same placeholder whatever its case.
+func TestRedactAzure(t *testing.T) {
+	e := demo.AzureEstate()
+	e.Skipped = append(e.Skipped, demo.AzureEstate().Skipped[0])
+	e.Skipped[len(e.Skipped)-1].Error = "Azure 403 AuthorizationFailed: The client 'jo.bloggs@fabrikam.com' with object id 'f00dfeed-1111-4222-8333-444455556666' does not have authorization to perform action 'Microsoft.Network/virtualNetworks/read' over scope '/subscriptions/" + demo.AzLocked + "/resourceGroups/RG-Finance-Net'"
+	e.Subnets = append(e.Subnets, e.Subnets[0])
+	e.Subnets[len(e.Subnets)-1].ID = strings.ToUpper(e.VPCs[0].ID) + "/subnets/AzureFirewallSubnet"
+	r := Estate(e)
+	b, _ := json.Marshal(r)
+	out := string(b)
+	for _, leak := range []string{demo.AzHub, demo.AzLocked, "a1b2c3d4", "f00dfeed", "rg-net", "RG-Finance-Net", "rg-finance-net", "vnet-hub", "VNET-HUB", "vnet-prod", "azfw-hub", "fwpolicy-hub", "jo.bloggs", "fabrikam", "Fabrikam", "net-hub-sub", "10.0.0.0"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("redacted Azure estate still contains %q", leak)
+		}
+	}
+	for _, keep := range []string{"Microsoft.Network/virtualNetworks", "AzureFirewallSubnet", "virtualNetworkPeerings", "/16"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("redacted Azure estate lost %q", keep)
+		}
+	}
+	if !regexp.MustCompile(`/subscriptions/SUB-\d\d/resourceGroups/RG-\d\d/providers/Microsoft.Network/virtualNetworks/NAME-\d\d`).MatchString(out) {
+		t.Error("expected SUB-nn, RG-nn and NAME-nn inside resource IDs")
+	}
+	// links still line up: each peering's hub side is a redacted VNet ID, whatever its case
+	vnets := map[string]bool{}
+	for _, v := range r.VPCs {
+		vnets[v.ID] = true
+	}
+	for _, p := range r.Peerings {
+		if !vnets[p.RequesterVPC] || !vnets[p.AccepterVPC] {
+			t.Errorf("peering does not point at a redacted VNet: %s -> %s", p.RequesterVPC, p.AccepterVPC)
+		}
+	}
+	if last := r.Subnets[len(r.Subnets)-1]; !strings.HasPrefix(strings.ToLower(last.ID), strings.ToLower(r.VPCs[0].ID)+"/") {
+		t.Errorf("mixed-case ID got another placeholder: %s vs %s", last.ID, r.VPCs[0].ID)
+	}
+	for _, a := range r.Accounts {
+		if !strings.HasPrefix(a.ID, "SUB-") {
+			t.Errorf("subscription ID not redacted: %s", a.ID)
+		}
+	}
+}
