@@ -1,0 +1,21 @@
+{
+  "Actions": [
+    "Microsoft.Authorization/permissions/read",
+    "Microsoft.Network/azureFirewalls/read",
+    "Microsoft.Network/firewallPolicies/read",
+    "Microsoft.Network/firewallPolicies/ruleCollectionGroups/read",
+    "Microsoft.Network/routeTables/read",
+    "Microsoft.Network/virtualNetworks/read",
+    "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/read",
+    "Microsoft.Resources/subscriptions/read"
+  ],
+  "AssignableScopes": [
+    "/subscriptions/00000000-0000-0000-0000-000000000000"
+  ],
+  "DataActions": [],
+  "Description": "Read-only access to the network settings PathSight maps: VNets, peerings, route tables and Azure Firewall. Generated from internal/azure/actions.go.",
+  "IsCustom": true,
+  "Name": "PathSight Network Reader",
+  "NotActions": [],
+  "NotDataActions": []
+}
