@@ -208,6 +208,25 @@ func TestAzureEstateIsSaneAndFlawed(t *testing.T) {
 	}
 }
 
+// The hub subscription owns the VNet both spokes peer with, so the summary
+// lists it as the hub and the peered subscriptions as spokes.
+func TestAzureDemoHubAndSpokes(t *testing.T) {
+	e := AzureEstate()
+	roles := map[string]string{}
+	for _, a := range e.Accounts {
+		roles[a.ID] = a.Role
+	}
+	want := map[string]string{AzHub: model.RoleHub, AzProd: model.RoleSpoke, AzNonProd: model.RoleSpoke, AzLocked: ""}
+	for id, r := range want {
+		if roles[id] != r {
+			t.Errorf("subscription %s: role %q, want %q", id, roles[id], r)
+		}
+	}
+	if s := model.Summarize(e); len(s.Hubs) != 1 || s.Hubs[0] != AzHub {
+		t.Errorf("summary hubs %v, want [%s]", s.Hubs, AzHub)
+	}
+}
+
 func TestSummaryListsAreNeverNull(t *testing.T) {
 	b, _ := json.Marshal(model.Summarize(AzureEstate()))
 	for _, k := range []string{`"hubs":null`, `"onPrem":null`, `"regions":null`, `"accounts":null`} {

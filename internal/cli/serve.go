@@ -157,7 +157,7 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	url := "http://" + ln.Addr().String()
 	out := cmd.OutOrStdout()
 	if useDemo {
-		fmt.Fprintln(out, "PathSight demo estate (no AWS calls are made)")
+		fmt.Fprintln(out, demoBanner(demoAzure))
 	}
 	fmt.Fprintf(out, "PathSight is running at %s (read-only; Ctrl+C to stop)\n", url)
 	if !noOpen {
@@ -176,4 +176,13 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 		return hs.Shutdown(sctx)
 	}
 	return nil
+}
+
+// demoBanner is the line printed when a demo estate is served. The demo never
+// calls a cloud, so it names the cloud that the chosen demo stands in for.
+func demoBanner(azure bool) string {
+	if azure {
+		return "PathSight Azure demo estate (no Azure calls are made)"
+	}
+	return "PathSight demo estate (no AWS calls are made)"
 }

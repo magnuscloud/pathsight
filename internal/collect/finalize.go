@@ -181,6 +181,37 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 			mark(a.ResourceOwner, model.RoleSpoke, "VPC attached to Transit Gateway "+a.TGWID)
 		}
 	}
+	// Azure has no Transit Gateway in a classic hub-and-spoke: the hub is a VNet
+	// peered with several others. A VNet peered with two or more other VNets is a
+	// hub, and the VNets peered with it are spokes. Each side of an Azure peering
+	// is its own object, so peers are counted once per VNet, case-insensitively.
+	peers := map[string]map[string]bool{}
+	owner := map[string]string{}
+	for _, p := range e.Peerings {
+		if p.Provider != model.ProviderAzure || p.RequesterVPC == "" || p.AccepterVPC == "" {
+			continue
+		}
+		a, b := strings.ToLower(p.RequesterVPC), strings.ToLower(p.AccepterVPC)
+		owner[a], owner[b] = p.RequesterAccount, p.AccepterAccount
+		for _, x := range [][2]string{{a, b}, {b, a}} {
+			if peers[x[0]] == nil {
+				peers[x[0]] = map[string]bool{}
+			}
+			peers[x[0]][x[1]] = true
+		}
+	}
+	for _, vnet := range sortedKeys(peers) {
+		others := peers[vnet]
+		if len(others) < 2 || owner[vnet] == "" {
+			continue
+		}
+		mark(owner[vnet], model.RoleHub, fmt.Sprintf("VNet %s is peered with %d other VNets", vnetName(vnet), len(others)))
+		for _, o := range sortedKeys(others) {
+			if owner[o] != "" && owner[o] != owner[vnet] {
+				mark(owner[o], model.RoleSpoke, "VNet "+vnetName(o)+" is peered with hub VNet "+vnetName(vnet))
+			}
+		}
+	}
 	for _, r := range e.ResolverRules {
 		if r.Shared && r.Owner == r.Account {
 			mark(r.Owner, model.RoleSharedServices, "shares Resolver rule "+r.ID)
@@ -201,6 +232,24 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 			}
 		}
 	}
+}
+
+// sortedKeys returns a map's keys in order, so reasons come out the same each run.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// vnetName returns the last part of an Azure resource ID, the VNet's name.
+func vnetName(id string) string {
+	if i := strings.LastIndex(id, "/"); i >= 0 {
+		return id[i+1:]
+	}
+	return id
 }
 
 // CIDROverlap reports whether two CIDRs share addresses.
