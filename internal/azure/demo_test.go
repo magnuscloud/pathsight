@@ -108,10 +108,9 @@ func TestDemoGatewayRoutes(t *testing.T) {
 		return false
 	}
 	for _, c := range []struct{ vnet, want string }{
-		{"vnet-prod", "10.0.0.0/16 vgw gateway"},
-		{"vnet-prod", "10.1.0.0/16 vgw assumed"},
-		{"vnet-prod", "192.168.50.0/24 vgw gateway"},
 		{"vnet-hub", "10.0.0.0/16 vgw gateway"},
+		{"vnet-hub", "10.1.0.0/16 vgw assumed"},
+		{"vnet-hub", "192.168.50.0/24 vgw gateway"},
 		{"vnet-apps-neu", "192.168.60.0/24 tgw hub"},
 	} {
 		if !has(c.vnet, c.want) {
@@ -120,6 +119,10 @@ func TestDemoGatewayRoutes(t *testing.T) {
 	}
 	if len(routes["vnet-dev"]) != 0 {
 		t.Errorf("dev does not use remote gateways but got %v", routes["vnet-dev"])
+	}
+	// Prod's route table turns gateway propagation off: its traffic goes to the firewall.
+	if len(routes["vnet-prod"]) != 0 {
+		t.Errorf("prod propagates no gateway routes but got %v", routes["vnet-prod"])
 	}
 	// The on-prem ranges the VPN connections reach become on-prem sites.
 	var sites []string

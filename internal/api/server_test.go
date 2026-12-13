@@ -1,10 +1,12 @@
 package api
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,6 +14,7 @@ import (
 	"github.com/magnuscloud/pathsight/internal/demo"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/trace"
 )
 
 type demoSource struct{ e *model.Estate }
@@ -181,5 +184,67 @@ func TestDNSAndHybridViews(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/v1/hybrid", "localhost"); w.Code != 200 || !strings.Contains(w.Body.String(), `"tier":"high"`) {
 		t.Errorf("hybrid: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestPathsAndFindings(t *testing.T) {
+	h := newTestServer(demoSource{demo.Combined()})
+	w := do(h, "GET", "/api/v1/paths/options", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "cross-cloud") {
+		t.Errorf("options: %d %s", w.Code, w.Body.String())
+	}
+	w = do(h, "GET", "/api/v1/paths/trace?from=10.201.10.5&to=10.20.0.10", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"verdict":"reachable"`) || !strings.Contains(w.Body.String(), `"bypass":"azfw-hub"`) {
+		t.Errorf("trace: %d %s", w.Code, w.Body.String())
+	}
+	w = do(h, "GET", "/api/v1/paths/trace?from=10.20.0.10&to=10.0.4.20&toSite=HQ", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"verdict":"not-reachable"`) {
+		t.Errorf("trace to HQ: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(h, "GET", "/api/v1/paths/trace?from=nope&to=10.0.0.1", "localhost"); w.Code != 400 {
+		t.Errorf("bad source: %d", w.Code)
+	}
+	w = do(h, "GET", "/api/v1/findings", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ruleset":"2026.12.1"`) || !strings.Contains(w.Body.String(), "F-001") {
+		t.Errorf("findings: %d", w.Code)
+	}
+	// Redacted: the trace still works on the redacted ids the options give.
+	w = do(h, "GET", "/api/v1/findings?redact=1", "localhost")
+	if w.Code != 200 || strings.Contains(w.Body.String(), "vnet-prod") || strings.Contains(w.Body.String(), "Contoso") {
+		t.Errorf("redacted findings leak names: %d", w.Code)
+	}
+}
+
+func TestRedactedTraceRoundTrip(t *testing.T) {
+	h := newTestServer(demoSource{demo.Combined()})
+	w := do(h, "GET", "/api/v1/paths/options?redact=1", "localhost")
+	var c trace.Choices
+	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil || len(c.Presets) == 0 {
+		t.Fatalf("options: %v %s", err, w.Body.String())
+	}
+	leaks := []string{"10.20.", "10.201.", "10.0.4", "vnet-prod", "prod-app", "Contoso", "Fabrikam", "azfw-hub", "Data centre"}
+	for _, p := range c.Presets {
+		q := url.Values{"redact": {"1"}}
+		for k, v := range map[string]string{"from": p.From, "fromVpc": p.FromVPC, "fromSite": p.FromSite, "to": p.To, "toVpc": p.ToVPC, "toSite": p.ToSite} {
+			if v != "" {
+				q.Set(k, v)
+			}
+		}
+		w := do(h, "GET", "/api/v1/paths/trace?"+q.Encode(), "localhost")
+		if w.Code != 200 {
+			t.Errorf("%s: %d %s", p.Label, w.Code, w.Body.String())
+			continue
+		}
+		body := w.Body.String()
+		for _, l := range leaks {
+			if strings.Contains(body, l) {
+				t.Errorf("%s: redacted trace leaks %q", p.Label, l)
+			}
+		}
+	}
+	// The cross-cloud preset still finds the bypass, under its placeholder.
+	w = do(h, "GET", "/api/v1/paths/trace?redact=1&"+url.Values{"from": {c.Presets[0].From}, "fromVpc": {c.Presets[0].FromVPC}, "to": {c.Presets[0].To}, "toVpc": {c.Presets[0].ToVPC}}.Encode(), "localhost")
+	if !strings.Contains(w.Body.String(), `"bypass":"NAME-`) {
+		t.Errorf("redacted bypass: %s", w.Body.String())
 	}
 }

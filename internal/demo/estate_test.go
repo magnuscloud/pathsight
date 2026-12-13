@@ -181,7 +181,7 @@ func TestDemoShowsPerAccountScanStatus(t *testing.T) {
 
 func TestAzureEstateIsSaneAndFlawed(t *testing.T) {
 	e := AzureEstate()
-	if e.Provider != "azure" || len(e.Accounts) != 4 || len(e.Peerings) != 4 || len(e.Firewalls) != 1 {
+	if e.Provider != "azure" || len(e.Accounts) != 4 || len(e.Peerings) != 5 || len(e.Firewalls) != 1 {
 		t.Fatalf("shape: %s %d %d %d", e.Provider, len(e.Accounts), len(e.Peerings), len(e.Firewalls))
 	}
 	for _, v := range e.VPCs {
@@ -209,14 +209,15 @@ func TestAzureEstateIsSaneAndFlawed(t *testing.T) {
 }
 
 // The hub subscription owns the VNet both spokes peer with, so the summary
-// lists it as the hub and the peered subscriptions as spokes.
+// lists it as the hub and the peered subscriptions as spokes, including the
+// one that could not be read (seen only through the hub's peering).
 func TestAzureDemoHubAndSpokes(t *testing.T) {
 	e := AzureEstate()
 	roles := map[string]string{}
 	for _, a := range e.Accounts {
 		roles[a.ID] = a.Role
 	}
-	want := map[string]string{AzHub: model.RoleHub, AzProd: model.RoleSpoke, AzNonProd: model.RoleSpoke, AzLocked: ""}
+	want := map[string]string{AzHub: model.RoleHub, AzProd: model.RoleSpoke, AzNonProd: model.RoleSpoke, AzLocked: model.RoleSpoke}
 	for id, r := range want {
 		if roles[id] != r {
 			t.Errorf("subscription %s: role %q, want %q", id, roles[id], r)

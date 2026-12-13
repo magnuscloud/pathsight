@@ -25,7 +25,7 @@ Out of scope at first: NSGs (same as AWS SGs/NACLs), Azure Firewall rule evaluat
 2. Collectors: VNets, peering, route tables, effective routes, firewalls. (done; effective routes are calculated from UDRs and peerings, see below)
 3. Virtual WAN and hubs, VPN/ExpressRoute. (done; see Gateways below)
 4. Private DNS and DNS Private Resolver. (done; see DNS below)
-5. Path Analyzer and Findings use the shared graph, so AWS and Azure paths (including AWS<->Azure over on-prem or VPN) work together.
+5. Path Analyzer and Findings use the shared graph, so AWS and Azure paths (including AWS<->Azure over on-prem or VPN) work together. (done; see Paths and findings below)
 
 ## What you need in the sandbox
 - A subscription you own, and a user with Reader on it (Owner is fine, we only read).
@@ -65,6 +65,20 @@ The **DNS Explorer** screen answers "which rule or zone decides this name from t
 4. Gaps: other VPCs or VNets of the same cloud that miss the rule, private zones or rules for the name that exist but are not linked here, and custom DNS servers with no route.
 
 Every answer is labelled calculated: PathSight never sends a DNS query.
+
+## Paths and findings (milestone 5)
+AWS and Azure are scanned separately, and each scan is saved on its own. When both an AWS scan and an Azure scan are saved, the UI shows the newest of each joined into one estate (the scan id is the two ids joined with `+`), so a path can be traced from a VNet to a VPC. `pathsight demo --both` serves the AWS and Azure demos joined: Contoso's Direct Connect and Fabrikam's ExpressRoute and VPN land at the same HQ, so AWS and Azure reach each other through on-prem.
+
+The **Path Analyzer** walks the saved routes hop by hop, forward and back:
+- In a subnet, the longest prefix wins; on a tie a static or user route beats a propagated or gateway route, which beats an assumed one, and an ExpressRoute or Direct Connect route beats a VPN route.
+- AWS: route tables, Transit Gateway attachments and route tables (with the inspection VPC, its Network Firewall endpoint per AZ and appliance mode), NAT and internet gateways, VPC peering, VPN tunnels and Direct Connect virtual interfaces with BGP state.
+- Azure: the calculated effective routes, VNet peering (and its forwarding settings), Azure Firewall and other next-hop IPs, VNet gateways, Virtual WAN hubs with their route tables and routing intent, VPN connections and ExpressRoute circuits (BGP **unknown**, because its status needs a POST call PathSight never makes).
+- On-prem is the boundary between clouds: traffic that leaves over a link comes back into a cloud over whichever link advertises the destination, preferring Direct Connect and ExpressRoute over VPN, as BGP usually does. A site learned from one link only uses that link.
+- The verdict is reachable, not reachable or unknown, always "calculated". A hop through an account or subscription that was not scanned, a peer Transit Gateway whose routes were not read, or a third-party appliance is **unknown**, never reachable. The tracer flags asymmetric paths (different links or firewall AZs each way) and a firewall that only one direction goes through.
+
+**Findings** run versioned rules (ruleset `2026.12.1`) on the estate: asymmetric paths and firewall bypasses from every workload network to every client-file site and across clouds, internet traffic that skips the firewall, Direct Connect or ExpressRoute at one location, VPN tunnels down, overlapping ranges (with each other or with on-prem), appliance mode off, networks where on-prem names do not reach on-prem DNS, and accounts or subscriptions that could not be scanned (unknown). Each finding has evidence, impact, a fix and, for paths, a link that opens the path in the Path Analyzer. A check with nothing to look at is listed as skipped, never as passed.
+
+With **Redact** on, paths and findings are calculated on the real estate and redacted on the way out; an address that is not itself in the scan is written relative to the range that holds it, such as `NET-05+10`, and can be traced like a real one.
 
 ## Permissions
 [deploy/azure/pathsight-reader-role.json](../deploy/azure/pathsight-reader-role.json) is generated from `internal/azure/actions.go`, and a test fails if the collectors call anything the role does not cover. The sandbox for testing is in [deploy/azure/sandbox](../deploy/azure/sandbox/README.md).

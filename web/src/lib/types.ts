@@ -225,3 +225,58 @@ export interface DNSAnswer {
   gaps?: string[];
   calculated: boolean;
 }
+
+// Path Analyzer (GET /api/v1/paths/options and /api/v1/paths/trace, see internal/trace).
+export interface Place { id: string; name: string; kind: "vpc" | "vnet" | "site"; account?: string; region?: string; provider?: string; cidrs: string[]; example: string }
+export interface Preset { label: string; from: string; fromVpc?: string; fromSite?: string; to: string; toVpc?: string; toSite?: string }
+export interface PathChoices { clouds: Place[]; sites: Place[]; presets: Preset[] }
+export interface Endpoint { kind: "cloud" | "onprem" | "internet"; ip: string; vpcId?: string; subnetId?: string; site?: string; provider?: string; account?: string; label: string }
+export interface Hop {
+  title: string;
+  where: string;
+  decidedBy: string;
+  firewall?: string;
+  status: "ok" | "warn" | "blocked" | "unknown" | "assumed";
+  note?: string;
+  provider?: string;
+  ref?: string;
+}
+export interface TracePath {
+  hops: Hop[];
+  verdict: "reached" | "blocked" | "unknown" | "loop" | "not-computed";
+  reason?: string;
+  firewalls?: string[];
+  links?: string[];
+  unknown?: string[];
+}
+export interface TraceResult {
+  from: Endpoint;
+  to: Endpoint;
+  flow: string;
+  forward: TracePath;
+  return: TracePath;
+  verdict: "reachable" | "not-reachable" | "unknown";
+  summary: string;
+  asymmetric: boolean;
+  bypass?: string;
+  notes?: string[];
+  calculated: boolean;
+}
+
+// Findings (GET /api/v1/findings, see internal/findings).
+export type Severity = "high" | "medium" | "low" | "unknown";
+export interface Finding {
+  id: string;
+  rule: string;
+  severity: Severity;
+  title: string;
+  summary: string;
+  evidence?: string[];
+  impact: string;
+  fix: string;
+  provider?: string;
+  accounts?: string[];
+  trace?: Preset;
+}
+export interface FindingCheck { rule: string; title: string; ran: boolean; reason?: string; found: number }
+export interface FindingsReport { ruleset: string; counts: Record<Severity, number>; findings: Finding[]; checks: FindingCheck[] }

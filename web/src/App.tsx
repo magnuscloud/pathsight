@@ -4,6 +4,8 @@ import { useApi } from "./lib/useApi";
 import Topology from "./pages/Topology";
 import Hybrid from "./pages/Hybrid";
 import DNSExplorer from "./pages/DNSExplorer";
+import PathAnalyzer from "./pages/PathAnalyzer";
+import Findings from "./pages/Findings";
 import Planned from "./pages/Planned";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
@@ -14,10 +16,10 @@ const screens = [
   { path: "/connect", label: "Connect AWS" },
   { path: "/connect-azure", label: "Connect Azure" },
   { path: "/topology", label: "Topology" },
-  { path: "/path-analyzer", label: "Path Analyzer", blurb: "Pick a source and destination and see the forward and return path hop by hop, with the route that decided each hop, the firewall on the way, an asymmetry flag and a verdict. Every path is labelled “calculated”." },
+  { path: "/path-analyzer", label: "Path Analyzer", built: true },
   { path: "/dns", label: "DNS Explorer", built: true },
   { path: "/hybrid", label: "Hybrid Connectivity", built: true },
-  { path: "/findings", label: "Findings", blurb: "Broken, asymmetric or single-path flows and DNS gaps, each with resource, severity, evidence, impact and a suggested fix." },
+  { path: "/findings", label: "Findings", built: true },
   { path: "/reports", label: "Reports", blurb: "Markdown and PDF report with diagrams, plus saved scans to compare." },
   { path: "/diagnostics", label: "Diagnostics" },
 ];
@@ -63,6 +65,8 @@ export default function App() {
           <Route path="/diagnostics" element={<Diagnostics />} />
           <Route path="/hybrid" element={<Hybrid />} />
           <Route path="/dns" element={<DNSExplorer />} />
+          <Route path="/path-analyzer" element={<PathAnalyzer />} />
+          <Route path="/findings" element={<Findings />} />
           {screens.slice(3, -1).filter((s) => !s.built).map((s) => (
             <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
           ))}

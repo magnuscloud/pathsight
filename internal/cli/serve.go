@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,7 +41,9 @@ func (s source) Estate(id string) (*model.Estate, string, error) {
 	case s.demo != nil:
 		e, id = s.demo, "demo"
 	case id == "":
-		e, id, err = s.store.Latest()
+		e, id, err = s.latest()
+	case strings.Contains(id, "+"):
+		e, err = s.combined(strings.Split(id, "+"))
 	default:
 		e, err = s.store.Load(id)
 	}
@@ -56,6 +59,50 @@ func (s source) Estate(id string) (*model.Estate, string, error) {
 	return &out, id, nil
 }
 
+// latest is the newest scan, or, when there are both AWS and Azure scans, the
+// newest of each joined into one estate so paths can be traced across them.
+func (s source) latest() (*model.Estate, string, error) {
+	each, err := s.store.LatestEach()
+	if err != nil {
+		return nil, "", err
+	}
+	var aws, azure *snapshot.Info
+	for i := range each {
+		switch each[i].Provider {
+		case model.ProviderAWS:
+			aws = &each[i]
+		case model.ProviderAzure:
+			azure = &each[i]
+		}
+	}
+	if aws == nil || azure == nil || each[0].Provider == model.ProviderMulti {
+		return s.store.Latest()
+	}
+	ids := []string{aws.ID, azure.ID}
+	e, err := s.combined(ids)
+	return e, strings.Join(ids, "+"), err
+}
+
+// combined loads saved scans and joins them.
+func (s source) combined(ids []string) (*model.Estate, error) {
+	var out *model.Estate
+	for _, id := range ids {
+		e, err := s.store.Load(id)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = e
+		} else {
+			out = model.Combine(out, e)
+		}
+	}
+	if out == nil {
+		return nil, snapshot.ErrNotFound
+	}
+	return out, nil
+}
+
 func (s source) Scans() ([]snapshot.Info, error) {
 	if s.demo != nil {
 		return []snapshot.Info{{ID: "demo", Name: s.demo.Name, ScannedAt: s.demo.ScannedAt, Accounts: len(s.demo.Accounts), Skipped: len(s.demo.Skipped), Demo: true}}, nil
@@ -63,8 +110,9 @@ func (s source) Scans() ([]snapshot.Info, error) {
 	return s.store.List()
 }
 
-// demoAzure selects the Azure demo estate (set by --azure).
-var demoAzure bool
+// demoAzure selects the Azure demo estate (set by --azure); demoBoth the AWS
+// and Azure demos joined (set by --both).
+var demoAzure, demoBoth bool
 
 func newServeCommand() *cobra.Command {
 	var addr string
@@ -81,6 +129,7 @@ func newServeCommand() *cobra.Command {
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on (loopback only)")
 	cmd.Flags().BoolVar(&useDemo, "demo", false, "serve the built-in demo estate; no AWS access needed")
 	cmd.Flags().BoolVar(&demoAzure, "azure", false, "with --demo: use the Azure demo estate")
+	cmd.Flags().BoolVar(&demoBoth, "both", false, "with --demo: use the AWS and Azure demo estates together")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "log every API request")
 	return cmd
@@ -99,6 +148,7 @@ func newDemoCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&redactAll, "redact", false, "always redact identifying values")
 	cmd.Flags().BoolVar(&demoAzure, "azure", false, "use the Azure demo estate")
+	cmd.Flags().BoolVar(&demoBoth, "both", false, "use the AWS and Azure demo estates together, to trace paths across clouds")
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	return cmd
@@ -133,7 +183,10 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	src := source{paths: paths, store: snapshot.NewStore(paths)}
 	if useDemo {
 		src.demo = demo.Estate()
-		if demoAzure {
+		switch {
+		case demoBoth:
+			src.demo = demo.Combined()
+		case demoAzure:
 			src.demo = demo.AzureEstate()
 		}
 	}
@@ -157,7 +210,7 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 	url := "http://" + ln.Addr().String()
 	out := cmd.OutOrStdout()
 	if useDemo {
-		fmt.Fprintln(out, demoBanner(demoAzure))
+		fmt.Fprintln(out, demoBanner(demoAzure, demoBoth))
 	}
 	fmt.Fprintf(out, "PathSight is running at %s (read-only; Ctrl+C to stop)\n", url)
 	if !noOpen {
@@ -180,7 +233,10 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 
 // demoBanner is the line printed when a demo estate is served. The demo never
 // calls a cloud, so it names the cloud that the chosen demo stands in for.
-func demoBanner(azure bool) string {
+func demoBanner(azure, both bool) string {
+	if both {
+		return "PathSight AWS and Azure demo estate (no AWS or Azure calls are made)"
+	}
 	if azure {
 		return "PathSight Azure demo estate (no Azure calls are made)"
 	}

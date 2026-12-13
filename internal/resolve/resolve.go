@@ -221,7 +221,11 @@ func (r *resolver) from(a *Answer, vpc *model.VPC, hop int) {
 		if !z.Private && within(a.Name, z.Domain) {
 			r.add(a, "Public hosted zone", z.Domain+" is in the scan", "answered from the scanned zone", ToneOK)
 			r.answerFromZone(a, &z)
+			if a.Verdict == NoRecord {
+				a.Summary = "The public zone " + z.Domain + " in the scan has no " + a.Type + " record for " + a.Name + ", so public DNS answers NXDOMAIN (calculated)."
+			}
 			a.Verdict = Public
+			r.zoneGaps(a, vpc)
 			return
 		}
 	}
@@ -465,14 +469,14 @@ func (r *resolver) ruleGaps(a *Answer, vpc *model.VPC, rule *model.ResolverRule)
 // associated with this VPC.
 func (r *resolver) zoneGaps(a *Answer, vpc *model.VPC) {
 	for _, z := range r.e.HostedZones {
-		if z.Private && within(a.Name, z.Domain) {
+		if z.Private && z.Provider == vpc.Provider && within(a.Name, z.Domain) {
 			a.Gaps = append(a.Gaps, fmt.Sprintf("The private zone %s exists but is not linked to %s.", z.Domain, label(vpc.Ref)))
 		}
 	}
 	seen := map[string]bool{}
 	for _, rr := range r.e.ResolverRules {
 		d := strings.ToLower(rr.Domain)
-		if rr.Type != "forward" || seen[d] || !within(a.Name, rr.Domain) {
+		if rr.Type != "forward" || rr.Provider != vpc.Provider || seen[d] || !within(a.Name, rr.Domain) {
 			continue
 		}
 		seen[d] = true

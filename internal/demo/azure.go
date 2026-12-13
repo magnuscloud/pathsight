@@ -38,9 +38,15 @@ func azID(sub, typ, name string) string {
 //   - a Virtual WAN hub in North Europe with one VNet and a VPN site in Paris.
 //
 // Deliberate flaws: the dev spoke has no route to the firewall and does not
-// use the hub's gateways, the Dublin VPN is down, and the only circuit is in
-// one peering location.
-func AzureEstate() *model.Estate {
+// use the hub's gateways, the Dublin VPN is down, the only circuit is in one
+// peering location, and traffic from on-prem into prod comes back through
+// the gateway subnet straight to prod, skipping the firewall that prod's own
+// route table sends its traffic through.
+func AzureEstate() *model.Estate { return azureEstate(nil) }
+
+// azureEstate builds the Azure demo estate; extra, when set, changes it
+// before Finalize.
+func azureEstate(extra func(*model.Estate)) *model.Estate {
 	e := model.NewEstate("Fabrikam (Azure demo)")
 	e.Provider, e.Demo, e.Client = model.ProviderAzure, true, "fabrikam-demo"
 	e.ScannedAt = time.Now().UTC()
@@ -71,7 +77,12 @@ func AzureEstate() *model.Estate {
 	}
 	toFirewall := model.Route{Destination: "0.0.0.0/0", TargetKind: "appliance", TargetID: AzFirewallIP, State: "active", Origin: "static"}
 	hubID := vnet(AzHub, AzRegion, "vnet-hub", 200)
-	prodID := vnet(AzProd, AzRegion, "vnet-prod", 201, toFirewall)
+	// Prod sends private and internet traffic to the firewall and turns off
+	// gateway route propagation, the usual way to force inspection.
+	privToFirewall := toFirewall
+	privToFirewall.Destination = "10.0.0.0/8"
+	prodID := vnet(AzProd, AzRegion, "vnet-prod", 201, toFirewall, privToFirewall)
+	e.RouteTables[len(e.RouteTables)-1].NoGatewayRoutes = true
 	devID := vnet(AzNonProd, AzRegion, "vnet-dev", 202) // flaw: no default route through the firewall
 	appsID := vnet(AzProd, AzRegion2, "vnet-apps-neu", 203)
 
@@ -91,6 +102,13 @@ func AzureEstate() *model.Estate {
 				AccepterVPC: hubID, AccepterAccount: AzHub, AccepterRegion: AzRegion, AccepterCIDRs: []string{"10.200.0.0/16"}, State: "connected",
 				AllowForwardedTraffic: true, UseRemoteGateways: s.useGW})
 	}
+
+	// The hub is also peered with a VNet in the subscription PathSight cannot
+	// read: the peering is visible from the hub side only.
+	e.Peerings = append(e.Peerings, model.Peering{Ref: azref(AzHub, AzRegion, hubID+"/virtualNetworkPeerings/to-vnet-finance", "hub-to-vnet-finance"),
+		RequesterVPC: hubID, RequesterAccount: AzHub, RequesterRegion: AzRegion, RequesterCIDRs: []string{"10.200.0.0/16"},
+		AccepterVPC: azID(AzLocked, "virtualNetworks", "vnet-finance"), AccepterAccount: AzLocked, AccepterRegion: AzRegion,
+		AccepterCIDRs: []string{"10.204.0.0/16"}, State: "connected", AllowForwardedTraffic: true, AllowGatewayTransit: true})
 
 	fwID := azID(AzHub, "azureFirewalls", "azfw-hub")
 	fwSubnet := hubID + "/subnets/AzureFirewallSubnet"
@@ -161,6 +179,9 @@ func AzureEstate() *model.Estate {
 		Tunnels: []model.VPNTunnel{{OutsideIP: "20.60.10.1", Status: "UP"}, {OutsideIP: "20.60.10.2", Status: "UP"}}})
 
 	azureDNS(e, hubID, prodID, devID, appsID)
+	if extra != nil {
+		extra(e)
+	}
 	collect.Finalize(e, nil)
 	return e
 }

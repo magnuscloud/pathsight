@@ -27,6 +27,8 @@ type Info struct {
 	Skipped   int       `json:"skipped"`
 	Demo      bool      `json:"demo,omitempty"`
 	Bytes     int64     `json:"bytes"`
+	// Provider is aws, azure or multi (old scans without one are AWS).
+	Provider string `json:"provider"`
 }
 
 var unsafeID = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -103,7 +105,7 @@ func (s Store) List() ([]Info, error) {
 		if fi != nil {
 			size = fi.Size()
 		}
-		out = append(out, Info{ID: id, Name: e.Name, ScannedAt: e.ScannedAt, Accounts: len(e.Accounts), Skipped: len(e.Skipped), Demo: e.Demo, Bytes: size})
+		out = append(out, Info{ID: id, Name: e.Name, ScannedAt: e.ScannedAt, Accounts: len(e.Accounts), Skipped: len(e.Skipped), Demo: e.Demo, Bytes: size, Provider: providerOf(e)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ScannedAt.After(out[j].ScannedAt) })
 	return out, nil
@@ -120,4 +122,28 @@ func (s Store) Latest() (*model.Estate, string, error) {
 	}
 	e, err := s.Load(list[0].ID)
 	return e, list[0].ID, err
+}
+
+func providerOf(e *model.Estate) string {
+	if e.Provider == "" {
+		return model.ProviderAWS
+	}
+	return e.Provider
+}
+
+// LatestEach returns the newest scan of each cloud, newest first.
+func (s Store) LatestEach() ([]Info, error) {
+	list, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []Info
+	for _, i := range list {
+		if !seen[i.Provider] {
+			seen[i.Provider] = true
+			out = append(out, i)
+		}
+	}
+	return out, nil
 }

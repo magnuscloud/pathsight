@@ -97,8 +97,13 @@ func TestRedactAzure(t *testing.T) {
 	for _, v := range r.VPCs {
 		vnets[v.ID] = true
 	}
+	unread := map[string]bool{}
+	for _, a := range r.Accounts {
+		unread[a.ID] = !a.Scanned
+	}
 	for _, p := range r.Peerings {
-		if !vnets[p.RequesterVPC] || !vnets[p.AccepterVPC] {
+		// a VNet in a subscription that could not be read is only known by its ID
+		if !vnets[p.RequesterVPC] || (!vnets[p.AccepterVPC] && !unread[p.AccepterAccount]) {
 			t.Errorf("peering does not point at a redacted VNet: %s -> %s", p.RequesterVPC, p.AccepterVPC)
 		}
 	}
