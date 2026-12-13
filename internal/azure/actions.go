@@ -33,6 +33,15 @@ var Actions = []string{
 	"Microsoft.Network/expressRouteCircuits/read",                         // circuits and peerings
 	"Microsoft.Network/virtualNetworkGateways/read",                       // VPN and ExpressRoute gateways in a VNet
 	"Microsoft.Network/connections/read",                                  // gateway connections
+	"Microsoft.Network/privateDnsZones/read",                              // Private DNS zones
+	"Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",          // their VNet links
+	"Microsoft.Network/privateDnsZones/ALL/read",                          // their record sets
+	"Microsoft.Network/dnsResolvers/read",                                 // DNS Private Resolver
+	"Microsoft.Network/dnsResolvers/inboundEndpoints/read",                // inbound endpoints
+	"Microsoft.Network/dnsResolvers/outboundEndpoints/read",               // outbound endpoints
+	"Microsoft.Network/dnsForwardingRulesets/read",                        // forwarding rulesets
+	"Microsoft.Network/dnsForwardingRulesets/forwardingRules/read",        // their rules
+	"Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/read",    // their VNet links
 	"Microsoft.Network/localNetworkGateways/read",                         // on-prem ends of VPNs
 }
 
@@ -43,7 +52,7 @@ func RoleDefinition() []byte {
 	role := map[string]any{
 		"Name":             "PathSight Network Reader",
 		"IsCustom":         true,
-		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways. Generated from internal/azure/actions.go.",
+		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways, Private DNS and DNS Private Resolver. Generated from internal/azure/actions.go.",
 		"Actions":          acts,
 		"NotActions":       []string{},
 		"DataActions":      []string{},

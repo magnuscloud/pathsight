@@ -36,6 +36,10 @@ var (
 	// Keys whose values are sentences that may mention a name found elsewhere,
 	// such as "VNet vnet-dev is peered with hub VNet vnet-hub".
 	textKeys = map[string]bool{"reasons": true, "error": true, "lastError": true, "call": true}
+	// Keys whose values may be DNS names (record names, CNAME targets, aliases);
+	// a value that holds letters is treated as a name, an address is left to
+	// the address rules.
+	hostKeys = map[string]bool{"names": true, "values": true, "alias": true}
 )
 
 type redactor struct {
@@ -165,10 +169,15 @@ func (r *redactor) collect(v any, key string) {
 		}
 	case string:
 		r.scan(t)
-		if nameKeys[key] && t != "" && !isPlaceholderSafe(t) {
+		if (nameKeys[key] || isHost(key, t)) && t != "" && !isPlaceholderSafe(t) {
 			r.add("NAME", strings.ToLower(t))
 		}
 	}
+}
+
+// isHost reports whether a value under a host key is a DNS name.
+func isHost(key, v string) bool {
+	return hostKeys[key] && strings.ContainsAny(strings.ToLower(v), "abcdefghijklmnopqrstuvwxyz") && strings.Contains(v, ".") && !strings.Contains(v, " ")
 }
 
 // isPlaceholderSafe keeps generic words that identify nothing, including the
@@ -221,7 +230,7 @@ func (r *redactor) apply(v any, key string) any {
 		}
 		return t
 	case string:
-		if nameKeys[key] && t != "" {
+		if (nameKeys[key] || isHost(key, t)) && t != "" {
 			if p, ok := r.maps["NAME"][strings.ToLower(t)]; ok {
 				return p
 			}

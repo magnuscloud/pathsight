@@ -19,6 +19,7 @@ import (
 	"github.com/magnuscloud/pathsight/internal/hybrid"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
+	"github.com/magnuscloud/pathsight/internal/resolve"
 	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
 	"github.com/magnuscloud/pathsight/internal/version"
@@ -63,6 +64,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/filters", s.estate(func(e *model.Estate) any { return model.FacetsOf(e) }))
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
+	mux.HandleFunc("GET /api/v1/dns/sources", s.estate(func(e *model.Estate) any { return resolve.Options(e) }))
+	mux.HandleFunc("GET /api/v1/dns/resolve", s.estateQuery(func(e *model.Estate, q url.Values) (any, error) {
+		return resolve.Resolve(e, q.Get("vpc"), q.Get("name"), q.Get("type"))
+	}))
 	mux.HandleFunc("GET /api/v1/hybrid", s.estate(func(e *model.Estate) any { return hybrid.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
 	if s.Setup != nil {
@@ -96,6 +101,12 @@ func (s *Server) scans(w http.ResponseWriter, _ *http.Request) {
 
 // estate serves a view of the estate chosen by ?scan=<id>.
 func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
+	return s.estateQuery(func(e *model.Estate, _ url.Values) (any, error) { return view(e), nil })
+}
+
+// estateQuery is estate for views that take query parameters and can refuse
+// them (answered with 400).
+func (s *Server) estateQuery(view func(*model.Estate, url.Values) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		e, id, err := s.src.Estate(r.URL.Query().Get("scan"))
 		switch {
@@ -115,7 +126,12 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 				e = redact.Estate(e)
 			}
 			w.Header().Set("X-Scan-Id", id)
-			writeJSON(w, http.StatusOK, view(e))
+			out, err := view(e, r.URL.Query())
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, out)
 		}
 	}
 }

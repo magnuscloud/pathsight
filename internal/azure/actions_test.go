@@ -30,9 +30,14 @@ func TestRoleFileMatchesActions(t *testing.T) {
 
 // Every resource type the code calls must have its read permission listed.
 func TestEveryCallHasAPermission(t *testing.T) {
-	children := map[string]string{"virtualNetworkPeerings": "virtualNetworks", "ruleCollectionGroups": "firewallPolicies",
-		"hubVirtualNetworkConnections": "virtualHubs", "hubRouteTables": "virtualHubs", "routingIntent": "virtualHubs",
-		"vpnConnections": "vpnGateways", "expressRouteConnections": "expressRouteGateways"}
+	// A child type can sit under more than one parent; any one listed counts.
+	children := map[string][]string{"virtualNetworkPeerings": {"virtualNetworks"}, "ruleCollectionGroups": {"firewallPolicies"},
+		"hubVirtualNetworkConnections": {"virtualHubs"}, "hubRouteTables": {"virtualHubs"}, "routingIntent": {"virtualHubs"},
+		"vpnConnections": {"vpnGateways"}, "expressRouteConnections": {"expressRouteGateways"},
+		"virtualNetworkLinks": {"privateDnsZones", "dnsForwardingRulesets"}, "ALL": {"privateDnsZones"},
+		"inboundEndpoints": {"dnsResolvers"}, "outboundEndpoints": {"dnsResolvers"}, "forwardingRules": {"dnsForwardingRulesets"}}
+	// Lists built as sub+"type?api-version" where sub ends in providers/Microsoft.Network/.
+	netListRE := regexp.MustCompile(`sub\+"(\w+)\?api-version`)
 	ofTypeRE := regexp.MustCompile(`"(Microsoft\.\w+)/(\w+)", "`)
 	typeRE := regexp.MustCompile(`providers/(Microsoft\.\w+)/(\w+)`)
 	childRE := regexp.MustCompile(`"/(\w+)\?api-version`)
@@ -73,8 +78,18 @@ func TestEveryCallHasAPermission(t *testing.T) {
 				t.Errorf("%s calls child type %s: add it to Actions and to this test", f, m[1])
 				continue
 			}
-			if want := strings.ToLower(parent + "/" + m[1] + "/read"); !strings.Contains(have, want) {
-				t.Errorf("%s calls %s but Actions has no %s", f, m[1], want)
+			ok = false
+			for _, p := range parent {
+				ok = ok || strings.Contains(have, strings.ToLower("/"+p+"/"+m[1]+"/read"))
+			}
+			if !ok {
+				t.Errorf("%s calls %s but Actions has no read permission for it under %v", f, m[1], parent)
+			}
+		}
+		for _, m := range netListRE.FindAllStringSubmatch(string(src), -1) {
+			found++
+			if want := strings.ToLower("microsoft.network/" + m[1] + "/read"); !strings.Contains(have, want) {
+				t.Errorf("%s lists %s but Actions has no %s", f, m[1], want)
 			}
 		}
 	}

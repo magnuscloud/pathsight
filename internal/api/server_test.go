@@ -166,3 +166,20 @@ func TestRegionAndStageFilters(t *testing.T) {
 		t.Errorf("filters: %d %s", f.Code, f.Body.String())
 	}
 }
+
+func TestDNSAndHybridViews(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	w := do(h, "GET", "/api/v1/dns/resolve?vpc=vpc-prod01&name=db01.corp.example.com&type=A", "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"verdict":"forwarded"`) {
+		t.Errorf("resolve: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(h, "GET", "/api/v1/dns/resolve?vpc=nope&name=x.example.com", "localhost"); w.Code != 400 {
+		t.Errorf("unknown VPC: %d", w.Code)
+	}
+	if w := do(h, "GET", "/api/v1/dns/sources", "localhost"); w.Code != 200 || !strings.Contains(w.Body.String(), "vpc-prod01") {
+		t.Errorf("sources: %d", w.Code)
+	}
+	if w := do(h, "GET", "/api/v1/hybrid", "localhost"); w.Code != 200 || !strings.Contains(w.Body.String(), `"tier":"high"`) {
+		t.Errorf("hybrid: %d %s", w.Code, w.Body.String())
+	}
+}

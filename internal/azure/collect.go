@@ -236,6 +236,7 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) bool {
 
 	k.firewalls(ctx, e, skip)
 	k.gateways(ctx, e, skip)
+	k.dns(ctx, e, skip)
 	return true
 }
 

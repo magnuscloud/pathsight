@@ -512,6 +512,9 @@ type HostedZone struct {
 	// Names lists record names, so split-horizon and flow names can be resolved.
 	Names      []string    `json:"names,omitempty"`
 	RecordSets []DNSRecord `json:"recordSets,omitempty"`
+	// AutoRegistration (Azure Private DNS) lists the linked VNets whose VMs
+	// register their names in the zone.
+	AutoRegistration []string `json:"autoRegistration,omitempty"`
 }
 
 type DNSRecord struct {

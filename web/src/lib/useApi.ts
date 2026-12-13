@@ -3,10 +3,14 @@ import { get } from "./api";
 
 export type Loaded<T> = { data?: T; error?: string; loading: boolean };
 
-/** Loads a GET endpoint once and on path change. */
+/** Loads a GET endpoint once and on path change; an empty path loads nothing. */
 export function useApi<T>(path: string): Loaded<T> {
   const [state, setState] = useState<Loaded<T>>({ loading: true });
   useEffect(() => {
+    if (!path) {
+      setState({ loading: false });
+      return;
+    }
     const ctrl = new AbortController();
     setState({ loading: true });
     get<T>(path, ctrl.signal)

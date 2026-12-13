@@ -160,6 +160,63 @@ func AzureEstate() *model.Estate {
 		CustomerGatewayID: site, State: "connected",
 		Tunnels: []model.VPNTunnel{{OutsideIP: "20.60.10.1", Status: "UP"}, {OutsideIP: "20.60.10.2", Status: "UP"}}})
 
+	azureDNS(e, hubID, prodID, devID, appsID)
 	collect.Finalize(e, nil)
 	return e
+}
+
+// azureDNS adds a Private DNS zone and a DNS Private Resolver in the hub with
+// a forwarding ruleset for the on-prem domains. Deliberate gaps: the dev spoke
+// is not linked to the ruleset, and the Virtual WAN VNet sends DNS to the
+// inbound endpoint, which it has no route to.
+func azureDNS(e *model.Estate, hubID, prodID, devID, appsID string) {
+	inSubnet, outSubnet := hubID+"/subnets/snet-dns-in", hubID+"/subnets/snet-dns-out"
+	e.Subnets = append(e.Subnets,
+		model.Subnet{Ref: azref(AzHub, AzRegion, inSubnet, "snet-dns-in"), VPCID: hubID, CIDR: "10.200.3.0/28"},
+		model.Subnet{Ref: azref(AzHub, AzRegion, outSubnet, "snet-dns-out"), VPCID: hubID, CIDR: "10.200.4.0/28"})
+	resolver := azID(AzHub, "dnsResolvers", "dnsr-hub")
+	outEP := resolver + "/outboundEndpoints/out-hub"
+	e.ResolverEndpoints = append(e.ResolverEndpoints,
+		model.ResolverEndpoint{Ref: azref(AzHub, AzRegion, resolver+"/inboundEndpoints/in-hub", "in-hub"), Direction: "inbound", VPCID: hubID,
+			IPs: []string{"10.200.3.4"}, SubnetIDs: []string{inSubnet}, Status: "Succeeded"},
+		model.ResolverEndpoint{Ref: azref(AzHub, AzRegion, outEP, "out-hub"), Direction: "outbound", VPCID: hubID,
+			SubnetIDs: []string{outSubnet}, Status: "Succeeded"})
+	ruleset := azID(AzHub, "dnsForwardingRulesets", "rs-onprem")
+	for _, r := range []struct {
+		name, domain string
+		targets      []string
+	}{{"corp", "corp.example.com", []string{"10.0.0.53", "10.0.0.54"}}, {"dc", "dc.example.com", []string{"10.1.0.53"}}} {
+		id := ruleset + "/forwardingRules/" + r.name
+		e.ResolverRules = append(e.ResolverRules, model.ResolverRule{Ref: azref(AzHub, AzRegion, id, r.name), Domain: r.domain, Type: "forward",
+			Targets: r.targets, EndpointID: outEP, Owner: AzHub})
+		for _, v := range []struct{ sub, id string }{{AzHub, hubID}, {AzProd, prodID}} { // not dev
+			e.RuleAssocs = append(e.RuleAssocs, model.ResolverRuleAssociation{Ref: azref(AzHub, AzRegion, ruleset+"/virtualNetworkLinks/"+lastPart(v.id)+"|"+r.name, ""),
+				RuleID: id, VPCID: v.id, Status: "COMPLETE"})
+		}
+	}
+	zone := azID(AzHub, "privateDnsZones", "fabrikam.internal")
+	e.HostedZones = append(e.HostedZones, model.HostedZone{Ref: azref(AzHub, "global", zone, "fabrikam.internal"), Domain: "fabrikam.internal", Private: true, Records: 4,
+		VPCs:             []model.ZoneVPC{{VPCID: hubID, Account: AzHub}, {VPCID: prodID, Account: AzProd}, {VPCID: devID, Account: AzNonProd}},
+		AutoRegistration: []string{prodID},
+		Names:            []string{"app.fabrikam.internal", "db.fabrikam.internal", "www.fabrikam.internal"},
+		RecordSets: []model.DNSRecord{
+			{Name: "app.fabrikam.internal", Type: "A", Values: []string{"10.201.10.5"}},
+			{Name: "db.fabrikam.internal", Type: "A", Values: []string{"10.201.11.7"}},
+			{Name: "www.fabrikam.internal", Type: "CNAME", Values: []string{"app.fabrikam.internal"}}}})
+	// The Virtual WAN VNet uses the hub's inbound endpoint as its DNS server.
+	for i := range e.VPCs {
+		if e.VPCs[i].ID == appsID {
+			e.VPCs[i].DHCPOptionsID = appsID + "/dhcpOptions"
+		}
+	}
+	e.DHCP = append(e.DHCP, model.DHCPOptions{Ref: azref(AzProd, AzRegion2, appsID+"/dhcpOptions", ""), DNSServers: []string{"10.200.3.4"}, CustomDNS: true})
+}
+
+func lastPart(id string) string {
+	for i := len(id) - 1; i >= 0; i-- {
+		if id[i] == '/' {
+			return id[i+1:]
+		}
+	}
+	return id
 }

@@ -205,3 +205,23 @@ export interface Hybrid {
   hubs: HybridHub[];
   sites: HybridSite[];
 }
+
+// DNS Explorer (GET /api/v1/dns/sources and /api/v1/dns/resolve, see internal/resolve).
+export interface DNSSource { id: string; name: string; account: string; region: string; provider: string }
+export interface DNSChoices { sources: DNSSource[]; examples: string[] }
+export interface DNSStep { step: string; detail: string; result: string; tone?: "ok" | "match" | "warn" | "bad" | "muted" | "" }
+export interface DNSAnswer {
+  vpc: string;
+  vpcName: string;
+  provider: string;
+  name: string;
+  type: string;
+  verdict: "answered" | "no-record" | "forwarded" | "custom-dns" | "public" | "no-dns" | "unknown";
+  summary: string;
+  decidedBy?: string;
+  values?: string[];
+  targets?: string[];
+  steps: DNSStep[];
+  gaps?: string[];
+  calculated: boolean;
+}
