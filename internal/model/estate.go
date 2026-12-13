@@ -171,6 +171,11 @@ type Peering struct {
 	AccepterRegion   string   `json:"accepterRegion"`
 	AccepterCIDRs    []string `json:"accepterCidrs,omitempty"`
 	State            string   `json:"state"`
+	// Azure VNet peering settings that decide what a hub can forward. Each side
+	// of an Azure peering has its own settings; these are the requester side's.
+	AllowForwardedTraffic bool `json:"allowForwardedTraffic,omitempty"`
+	AllowGatewayTransit   bool `json:"allowGatewayTransit,omitempty"`
+	UseRemoteGateways     bool `json:"useRemoteGateways,omitempty"`
 }
 
 type DHCPOptions struct {
@@ -375,8 +380,11 @@ type CloudFrontDistribution struct {
 type FirewallEndpoint struct {
 	AZ         string `json:"az"`
 	SubnetID   string `json:"subnetId"`
-	EndpointID string `json:"endpointId"` // vpce id
+	EndpointID string `json:"endpointId"` // vpce id, or the Azure IP configuration ID
 	Status     string `json:"status"`
+	// IP is the private address traffic is sent to (Azure Firewall: the
+	// next-hop IP that user-defined routes point at).
+	IP string `json:"ip,omitempty"`
 }
 
 type FirewallPolicySummary struct {
@@ -402,6 +410,8 @@ type Firewall struct {
 	DeleteProtection bool                  `json:"deleteProtection"`
 	LogDestinations  []string              `json:"logDestinations,omitempty"` // empty: no logging
 	Status           string                `json:"status"`
+	// SKU is the Azure Firewall tier (Basic, Standard, Premium).
+	SKU string `json:"sku,omitempty"`
 }
 
 // ---- DNS -----------------------------------------------------------------

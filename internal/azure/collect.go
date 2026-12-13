@@ -3,8 +3,8 @@ package azure
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/magnuscloud/pathsight/internal/model"
@@ -102,17 +102,24 @@ func (k *Collector) ref(id, name, location string) model.Ref {
 	return model.Ref{Provider: model.ProviderAzure, Account: k.Subscription, Region: location, ID: id, Name: name}
 }
 
-// Collect reads VNets (with subnets and peerings) and route tables for the
-// subscription into e. A failed subscription-wide call is recorded as a skip
-// and the rest still runs.
-func (k *Collector) Collect(ctx context.Context, e *model.Estate) {
+// Collect reads VNets (with subnets and peerings), route tables and Azure
+// Firewalls (with the names of their policy's rule collection groups) for the
+// subscription into e. It returns false when the subscription could not be
+// read at all (no token, or the VNet list failed); a later failed call is
+// recorded as a skip and the rest still runs.
+func (k *Collector) Collect(ctx context.Context, e *model.Estate) bool {
 	sub := "/subscriptions/" + k.Subscription
 	skip := func(call string, err error) {
 		var ae *APIError
 		denied := errors.As(err, &ae) && ae.Denied()
 		e.Skipped = append(e.Skipped, model.Skip{Account: k.Subscription, Service: "network", Call: call, Error: err.Error(), Denied: denied})
 	}
+	if _, err := k.C.Token(ctx, k.Tenant); err != nil {
+		e.Skipped = append(e.Skipped, model.Skip{Account: k.Subscription, Service: "sign-in", Call: "token", Error: err.Error()})
+		return false
+	}
 
+	first := len(e.VPCs)
 	if err := k.list(ctx, sub+"/providers/Microsoft.Network/virtualNetworks?api-version="+apiNet, func(v map[string]any) error {
 		id, _ := v["id"].(string)
 		loc, _ := v["location"].(string)
@@ -122,38 +129,57 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) {
 		if ap, ok := p["addressSpace"].(map[string]any); ok {
 			cidrs = strs(ap["addressPrefixes"])
 		}
-		vpc := model.VPC{Ref: k.ref(id, name, loc), CIDRs: cidrs, DNSSupport: true}
+		vpc := model.VPC{Ref: k.ref(id, name, loc), CIDRs: cidrs, DNSSupport: true, Tags: tags(v)}
+		if d, ok := p["dhcpOptions"].(map[string]any); ok && len(strs(d["dnsServers"])) > 0 {
+			vpc.DHCPOptionsID = id + "/dhcpOptions"
+			e.DHCP = append(e.DHCP, model.DHCPOptions{Ref: k.ref(vpc.DHCPOptionsID, "", loc), DNSServers: strs(d["dnsServers"]), CustomDNS: true})
+		}
 		e.VPCs = append(e.VPCs, vpc)
 		if subs, ok := p["subnets"].([]any); ok {
 			for _, s := range subs {
 				sm, _ := s.(map[string]any)
 				sid, _ := sm["id"].(string)
 				sp := props(sm)
-				e.Subnets = append(e.Subnets, model.Subnet{Ref: k.ref(sid, str(sm, "name"), loc), VPCID: id, CIDR: str(sp, "addressPrefix")})
+				cidr := str(sp, "addressPrefix")
+				if cidr == "" {
+					if l := strs(sp["addressPrefixes"]); len(l) > 0 {
+						cidr = l[0]
+					}
+				}
+				e.Subnets = append(e.Subnets, model.Subnet{Ref: k.ref(sid, str(sm, "name"), loc), VPCID: id, CIDR: cidr})
 			}
 		}
 		return nil
 	}); err != nil {
 		skip("list virtual networks", err)
-		return
+		return false
 	}
 
 	// Peerings are listed per VNet, because each side of a peering is its own object.
-	for _, v := range e.VPCs {
+	for _, v := range e.VPCs[first:] {
 		if v.Account != k.Subscription {
 			continue
 		}
-		vnetPath := v.ID
-		if err := k.list(ctx, vnetPath+"/virtualNetworkPeerings?api-version="+apiNet, func(pm map[string]any) error {
+		if err := k.list(ctx, v.ID+"/virtualNetworkPeerings?api-version="+apiNet, func(pm map[string]any) error {
 			pid, _ := pm["id"].(string)
 			name, _ := pm["name"].(string)
 			p := props(pm)
 			remote := str(p, "remoteVirtualNetwork", "id")
+			var remoteCIDRs []string
+			if ra, ok := p["remoteAddressSpace"].(map[string]any); ok {
+				remoteCIDRs = strs(ra["addressPrefixes"])
+			}
+			flag := func(k string) bool { b, _ := p[k].(bool); return b }
 			e.Peerings = append(e.Peerings, model.Peering{
-				Ref:          k.ref(pid, name, ""),
+				Ref:          k.ref(pid, name, v.Region),
 				RequesterVPC: v.ID, RequesterAccount: k.Subscription, RequesterRegion: v.Region, RequesterCIDRs: v.CIDRs,
-				AccepterVPC: remote, AccepterAccount: subscriptionOf(remote), AccepterRegion: v.Region,
-				State: strings.ToLower(str(p, "peeringState")),
+				// The remote VNet's location is not in the peering; it is the same unless
+				// this is global peering, and Finalize corrects it when the remote VNet is scanned.
+				AccepterVPC: remote, AccepterAccount: subscriptionOf(remote), AccepterRegion: v.Region, AccepterCIDRs: remoteCIDRs,
+				State:                 strings.ToLower(str(p, "peeringState")),
+				AllowForwardedTraffic: flag("allowForwardedTraffic"),
+				AllowGatewayTransit:   flag("allowGatewayTransit"),
+				UseRemoteGateways:     flag("useRemoteGateways"),
 			})
 			return nil
 		}); err != nil {
@@ -161,6 +187,10 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) {
 		}
 	}
 
+	subnetVNet := map[string]string{}
+	for _, s := range e.Subnets {
+		subnetVNet[strings.ToLower(s.ID)] = s.VPCID
+	}
 	if err := k.list(ctx, sub+"/providers/Microsoft.Network/routeTables?api-version="+apiNet, func(v map[string]any) error {
 		id, _ := v["id"].(string)
 		loc, _ := v["location"].(string)
@@ -180,10 +210,22 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) {
 				})
 			}
 		}
+		vnets := map[string]bool{}
 		if subs, ok := p["subnets"].([]any); ok {
 			for _, s := range subs {
 				sm, _ := s.(map[string]any)
-				rt.Subnets = append(rt.Subnets, fmt.Sprint(sm["id"]))
+				sid, _ := sm["id"].(string)
+				rt.Subnets = append(rt.Subnets, sid)
+				if vn := subnetVNet[strings.ToLower(sid)]; vn != "" {
+					vnets[vn] = true
+				}
+			}
+		}
+		// An Azure route table is not tied to a VNet; when every subnet it serves
+		// is in one VNet, record that VNet so screens can group it.
+		if len(vnets) == 1 {
+			for vn := range vnets {
+				rt.VPCID = vn
 			}
 		}
 		e.RouteTables = append(e.RouteTables, rt)
@@ -191,6 +233,131 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) {
 	}); err != nil {
 		skip("list route tables", err)
 	}
+
+	k.firewalls(ctx, e, skip)
+	return true
+}
+
+// firewalls reads Azure Firewalls and, for each policy, only its name and the
+// names of its rule collection groups. Rules themselves are not read.
+func (k *Collector) firewalls(ctx context.Context, e *model.Estate, skip func(string, error)) {
+	policies := map[string]model.FirewallPolicySummary{}
+	if err := k.list(ctx, "/subscriptions/"+k.Subscription+"/providers/Microsoft.Network/azureFirewalls?api-version="+apiNet, func(v map[string]any) error {
+		id, _ := v["id"].(string)
+		loc, _ := v["location"].(string)
+		name, _ := v["name"].(string)
+		p := props(v)
+		fw := model.Firewall{Ref: k.ref(id, name, loc), Status: str(p, "provisioningState"), SKU: str(p, "sku", "tier")}
+		zones := strings.Join(strs(v["zones"]), ",")
+		if cfgs, ok := p["ipConfigurations"].([]any); ok {
+			for _, c := range cfgs {
+				cm, _ := c.(map[string]any)
+				cp := props(cm)
+				subnet := str(cp, "subnet", "id")
+				if fw.VPCID == "" {
+					fw.VPCID = vnetOf(subnet)
+				}
+				cid, _ := cm["id"].(string)
+				fw.Endpoints = append(fw.Endpoints, model.FirewallEndpoint{AZ: zones, SubnetID: subnet, EndpointID: cid,
+					Status: str(cp, "provisioningState"), IP: str(cp, "privateIPAddress")})
+			}
+		}
+		// A firewall in a Virtual WAN hub has no IP configurations; its hub comes with milestone 3.
+		if hub := str(p, "virtualHub", "id"); hub != "" && fw.VPCID == "" {
+			fw.VPCID = hub
+			ip := ""
+			if h, ok := p["hubIPAddresses"].(map[string]any); ok {
+				ip, _ = h["privateIPAddress"].(string)
+			}
+			fw.Endpoints = append(fw.Endpoints, model.FirewallEndpoint{AZ: zones, EndpointID: hub, Status: fw.Status, IP: ip})
+		}
+		if pid := str(p, "firewallPolicy", "id"); pid != "" {
+			pol, ok := policies[strings.ToLower(pid)]
+			if !ok {
+				pol = k.policy(ctx, pid, skip)
+				policies[strings.ToLower(pid)] = pol
+			}
+			fw.Policy = pol
+		} else {
+			// Classic rules on the firewall itself: keep only the collection names.
+			fw.Policy = model.FirewallPolicySummary{Name: "classic rules"}
+			for _, kind := range []string{"natRuleCollections", "networkRuleCollections", "applicationRuleCollections"} {
+				if rc, ok := p[kind].([]any); ok {
+					for _, c := range rc {
+						cm, _ := c.(map[string]any)
+						if n, _ := cm["name"].(string); n != "" {
+							fw.Policy.StatefulRuleGroups = append(fw.Policy.StatefulRuleGroups, n)
+						}
+					}
+				}
+			}
+			fw.Policy.Empty = len(fw.Policy.StatefulRuleGroups) == 0
+		}
+		e.Firewalls = append(e.Firewalls, fw)
+		return nil
+	}); err != nil {
+		skip("list Azure Firewalls", err)
+	}
+}
+
+// policy reads a firewall policy's name and its rule collection group names,
+// in priority order. The policy may live in another subscription; a call that
+// fails is a skip and the policy keeps the name from its ID.
+func (k *Collector) policy(ctx context.Context, id string, skip func(string, error)) model.FirewallPolicySummary {
+	out := model.FirewallPolicySummary{Name: lastSegment(id), ARN: id}
+	var pol map[string]any
+	if err := k.C.Get(ctx, k.Tenant, id+"?api-version="+apiNet, &pol); err != nil {
+		skip("read firewall policy "+out.Name, err)
+		return out
+	}
+	if n, _ := pol["name"].(string); n != "" {
+		out.Name = n
+	}
+	type group struct {
+		name     string
+		priority float64
+	}
+	var groups []group
+	if err := k.list(ctx, id+"/ruleCollectionGroups?api-version="+apiNet, func(g map[string]any) error {
+		n, _ := g["name"].(string)
+		prio, _ := props(g)["priority"].(float64)
+		groups = append(groups, group{n, prio})
+		return nil
+	}); err != nil {
+		skip("list rule collection groups of "+out.Name, err)
+		return out
+	}
+	sort.SliceStable(groups, func(i, j int) bool { return groups[i].priority < groups[j].priority })
+	for _, g := range groups {
+		out.StatefulRuleGroups = append(out.StatefulRuleGroups, g.name)
+	}
+	out.Empty = len(groups) == 0
+	return out
+}
+
+func tags(v map[string]any) []model.Tag {
+	m, _ := v["tags"].(map[string]any)
+	var out []model.Tag
+	for key, val := range m {
+		if s, ok := val.(string); ok {
+			out = append(out, model.Tag{Key: key, Value: s})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// vnetOf returns the VNet ID of a subnet ID.
+func vnetOf(subnetID string) string {
+	if i := strings.Index(strings.ToLower(subnetID), "/subnets/"); i >= 0 {
+		return subnetID[:i]
+	}
+	return ""
+}
+
+func lastSegment(id string) string {
+	id = strings.TrimRight(id, "/")
+	return id[strings.LastIndex(id, "/")+1:]
 }
 
 // nextHopKind maps Azure next-hop types onto the kinds the shared graph uses.
