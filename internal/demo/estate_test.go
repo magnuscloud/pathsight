@@ -181,7 +181,7 @@ func TestDemoShowsPerAccountScanStatus(t *testing.T) {
 
 func TestAzureEstateIsSaneAndFlawed(t *testing.T) {
 	e := AzureEstate()
-	if e.Provider != "azure" || len(e.Accounts) != 4 || len(e.Peerings) != 2 || len(e.Firewalls) != 1 {
+	if e.Provider != "azure" || len(e.Accounts) != 4 || len(e.Peerings) != 4 || len(e.Firewalls) != 1 {
 		t.Fatalf("shape: %s %d %d %d", e.Provider, len(e.Accounts), len(e.Peerings), len(e.Firewalls))
 	}
 	for _, v := range e.VPCs {

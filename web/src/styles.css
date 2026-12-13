@@ -46,3 +46,14 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .chip { border-radius: 999px; padding: 0.15rem 0.7rem; }
 .chip.on { background: var(--accent, #2563eb); color: #fff; border-color: transparent; }
 .chip small { opacity: 0.7; }
+
+/* Hybrid Connectivity */
+.split { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:20px; align-items:start; }
+@media (max-width: 900px) { .split { grid-template-columns:1fr; } }
+.linkmap { width:100%; background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:10px; }
+.linkmap text { font-size:12px; fill:var(--fg); } .linkmap text.muted { fill:var(--muted); }
+.linkmap .node { fill:var(--card); stroke:var(--accent); stroke-width:2; } .linkmap .node.ghost { stroke:var(--muted); stroke-dasharray:5 4; }
+.linkmap .link { stroke:var(--accent); stroke-width:2.5; } .linkmap .ghost { stroke:var(--muted); stroke-width:2; stroke-dasharray:6 5; }
+.status.unknown { color:var(--muted); border-color:var(--muted); }
+.small { font-size:12px; }
+.hybrid .notice.warn div + div { margin-top:4px; }

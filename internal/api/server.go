@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/magnuscloud/pathsight/internal/diag"
+	"github.com/magnuscloud/pathsight/internal/hybrid"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
 	"github.com/magnuscloud/pathsight/internal/setup"
@@ -62,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/filters", s.estate(func(e *model.Estate) any { return model.FacetsOf(e) }))
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
+	mux.HandleFunc("GET /api/v1/hybrid", s.estate(func(e *model.Estate) any { return hybrid.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
 	if s.Setup != nil {
 		mux.Handle(setup.Prefix, s.guardSetup(s.Setup))

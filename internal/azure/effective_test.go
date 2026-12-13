@@ -67,3 +67,36 @@ func TestEffectiveRoutesWithoutUDRGoToInternet(t *testing.T) {
 		t.Error("unknown subnet must give no routes")
 	}
 }
+
+// A route table with gateway route propagation off drops gateway routes, and a
+// user-defined route wins over a gateway route with the same prefix.
+func TestGatewayRoutePrecedence(t *testing.T) {
+	vnet := "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v"
+	sn := vnet + "/subnets/a"
+	gw := "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworkGateways/gw"
+	build := func(noGW bool, udr ...model.Route) []model.Route {
+		e := &model.Estate{}
+		e.VPCs = []model.VPC{{Ref: model.Ref{Provider: model.ProviderAzure, ID: vnet}, CIDRs: []string{"10.5.0.0/16"}}}
+		e.Subnets = []model.Subnet{{Ref: model.Ref{Provider: model.ProviderAzure, ID: sn}, VPCID: vnet, CIDR: "10.5.1.0/24"}}
+		e.RouteTables = []model.RouteTable{{Ref: model.Ref{ID: "rt"}, Subnets: []string{sn}, Routes: udr, NoGatewayRoutes: noGW}}
+		e.VGWs = []model.VGW{{Ref: model.Ref{Provider: model.ProviderAzure, ID: gw}, VPCID: vnet, Kind: model.GatewayVPN}}
+		e.VPNs = []model.VPNConnection{{VGWID: gw, StaticRoutes: []string{"192.168.0.0/16"}}}
+		return EffectiveRoutes(e, sn)
+	}
+	if r, ok := Lookup(build(false), "192.168.1.1"); !ok || r.TargetKind != "vgw" || r.Origin != OriginGateway {
+		t.Errorf("gateway route: %+v", r)
+	}
+	if r, ok := Lookup(build(true), "192.168.1.1"); !ok || r.TargetKind != "blackhole" {
+		t.Errorf("propagation off should leave the reserved range: %+v", r)
+	}
+	udr := model.Route{Destination: "192.168.0.0/16", TargetKind: "appliance", TargetID: "10.5.0.4", State: "active"}
+	routes := build(false, udr)
+	if r, ok := Lookup(routes, "192.168.1.1"); !ok || r.TargetKind != "appliance" {
+		t.Errorf("user route should win: %+v", r)
+	}
+	for _, r := range routes {
+		if r.TargetKind == "vgw" && r.State != "invalid" {
+			t.Errorf("overridden gateway route still active: %+v", r)
+		}
+	}
+}

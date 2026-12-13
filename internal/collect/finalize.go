@@ -24,12 +24,16 @@ func Finalize(e *model.Estate, pinned map[string]string) {
 			a.Account = a.ResourceOwner // the account that owns the VPC owns the attachment
 		}
 	}
+	linkAzureGateways(e)
 	e.OnPrem = append(e.OnPrem, deriveOnPrem(e)...)
+	e.OnPrem = append(e.OnPrem, azureOnPrem(e)...)
 	DetectRoles(e, pinned)
 	model.AssignStages(e, nil)
 	sortEstate(e)
-	if e.Provider == model.ProviderAzure {
-		for i := range e.Subnets {
+	// Azure subnets get calculated effective routes, also in an estate that
+	// merges AWS and Azure scans.
+	for i := range e.Subnets {
+		if e.Subnets[i].Provider == model.ProviderAzure {
 			e.Subnets[i].EffectiveRoutes = azure.EffectiveRoutes(e, e.Subnets[i].ID)
 		}
 	}
@@ -112,7 +116,7 @@ func deriveOnPrem(e *model.Estate) []model.OnPremSite {
 	for _, rt := range e.TGWRouteTables {
 		for _, r := range rt.Routes {
 			a, ok := att[r.TargetID]
-			if !ok || (a.Type != model.AttDXGW && a.Type != model.AttVPN) || r.State != "active" {
+			if !ok || a.Provider == model.ProviderAzure || (a.Type != model.AttDXGW && a.Type != model.AttVPN) || r.State != "active" {
 				continue
 			}
 			cidrs := r.Expanded

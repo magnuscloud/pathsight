@@ -18,7 +18,7 @@ func TestAzureSummaryShowsInternetRoutes(t *testing.T) {
 	if !strings.Contains(out, "Internet traffic (0.0.0.0/0) per subnet") {
 		t.Fatalf("no internet route section:\n%s", out)
 	}
-	prod := regexp.MustCompile(`vnet-prod\s+snet-a\s+firewall azfw-hub \(10\.0\.1\.4\)\s+route table`)
+	prod := regexp.MustCompile(`vnet-prod\s+snet-a\s+firewall azfw-hub \(10\.200\.1\.4\)\s+route table`)
 	dev := regexp.MustCompile(`vnet-dev\s+snet-a\s+internet directly\s+system route`)
 	if !prod.MatchString(out) || !dev.MatchString(out) {
 		t.Errorf("unexpected lines:\n%s", out)

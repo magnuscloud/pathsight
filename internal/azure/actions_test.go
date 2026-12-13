@@ -30,7 +30,10 @@ func TestRoleFileMatchesActions(t *testing.T) {
 
 // Every resource type the code calls must have its read permission listed.
 func TestEveryCallHasAPermission(t *testing.T) {
-	children := map[string]string{"virtualNetworkPeerings": "virtualNetworks", "ruleCollectionGroups": "firewallPolicies"}
+	children := map[string]string{"virtualNetworkPeerings": "virtualNetworks", "ruleCollectionGroups": "firewallPolicies",
+		"hubVirtualNetworkConnections": "virtualHubs", "hubRouteTables": "virtualHubs", "routingIntent": "virtualHubs",
+		"vpnConnections": "vpnGateways", "expressRouteConnections": "expressRouteGateways"}
+	ofTypeRE := regexp.MustCompile(`"(Microsoft\.\w+)/(\w+)", "`)
 	typeRE := regexp.MustCompile(`providers/(Microsoft\.\w+)/(\w+)`)
 	childRE := regexp.MustCompile(`"/(\w+)\?api-version`)
 	have := strings.ToLower(strings.Join(Actions, " "))
@@ -45,6 +48,16 @@ func TestEveryCallHasAPermission(t *testing.T) {
 			found++
 			if want := strings.ToLower(m[1] + "/" + m[2] + "/read"); !strings.Contains(have, want) {
 				t.Errorf("%s calls %s/%s but Actions has no %s", f, m[1], m[2], want)
+			}
+		}
+		// Resources found through the generic resource list are then read by ID.
+		if strings.Contains(string(src), "/resources?$filter=") && !strings.Contains(have, "microsoft.resources/subscriptions/resources/read") {
+			t.Error("the resource list needs Microsoft.Resources/subscriptions/resources/read")
+		}
+		for _, m := range ofTypeRE.FindAllStringSubmatch(string(src), -1) {
+			found++
+			if want := strings.ToLower(m[1] + "/" + m[2] + "/read"); !strings.Contains(have, want) {
+				t.Errorf("%s reads %s/%s but Actions has no %s", f, m[1], m[2], want)
 			}
 		}
 		for _, m := range childRE.FindAllStringSubmatch(string(src), -1) {

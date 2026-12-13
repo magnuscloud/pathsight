@@ -55,8 +55,8 @@ func armFake(t *testing.T) *httptest.Server {
 		case p == "/subscriptions/"+sub+"/providers/Microsoft.Network/routeTables":
 			w.Write([]byte(`{"value":[{"id":"/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Network/routeTables/rt-a","name":"rt-a","location":"westeurope","properties":{"routes":[{"properties":{"addressPrefix":"0.0.0.0/0","nextHopType":"VirtualAppliance","nextHopIpAddress":"10.1.0.4"}},{"properties":{"addressPrefix":"10.1.0.0/16","nextHopType":"VnetLocal"}}],"subnets":[{"id":"/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-a/subnets/snet-1"}]}}]}`))
 		default:
-			w.WriteHeader(404)
-			w.Write([]byte(`{"error":{"code":"NotFound","message":"x"}}`))
+			// Everything else (gateways, hubs, circuits) is empty in this subscription.
+			w.Write([]byte(`{"value":[]}`))
 		}
 	}))
 }

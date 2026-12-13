@@ -28,7 +28,7 @@ func TestDemoEffectiveRoutes(t *testing.T) {
 				t.Errorf("dev internet route: %+v", r)
 			}
 		}
-		if r, ok := azure.Lookup(azure.EffectiveRoutes(e, sn.ID), fwIP); !strings.Contains(sn.VPCID, "vnet-hub") && (!ok || r.TargetKind != "peering") {
+		if r, ok := azure.Lookup(azure.EffectiveRoutes(e, sn.ID), fwIP); strings.Contains(sn.VPCID, "vnet-prod") && (!ok || r.TargetKind != "peering") {
 			t.Errorf("hub from spoke: %+v", r)
 		}
 	}
@@ -63,8 +63,8 @@ func TestDemoStoresEffectiveRoutes(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != 3 {
-		t.Fatalf("checked %d snet-a subnets, want 3", checked)
+	if checked != 4 {
+		t.Fatalf("checked %d snet-a subnets, want 4", checked)
 	}
 	found := false
 	for _, a := range e.Accounts {
@@ -79,5 +79,59 @@ func TestDemoStoresEffectiveRoutes(t *testing.T) {
 	}
 	if !found {
 		t.Error("no account reason names the Azure Firewall")
+	}
+}
+
+// The demo's gateways show up in the calculated routes: prod uses the hub's
+// gateways (HQ over the VPN, the data centre over ExpressRoute, assumed from
+// the client file), dev does not use remote gateways, and the Virtual WAN
+// VNet reaches the Paris site through its hub.
+func TestDemoGatewayRoutes(t *testing.T) {
+	e := demo.AzureEstate()
+	routes := map[string][]string{}
+	for _, sn := range e.Subnets {
+		if !strings.HasSuffix(sn.ID, "/snet-a") {
+			continue
+		}
+		for _, r := range sn.EffectiveRoutes {
+			if r.State == "active" && (r.TargetKind == "vgw" || r.TargetKind == "tgw") {
+				routes[sn.VPCID[strings.LastIndex(sn.VPCID, "/")+1:]] = append(routes[sn.VPCID[strings.LastIndex(sn.VPCID, "/")+1:]], r.Destination+" "+r.TargetKind+" "+r.Origin)
+			}
+		}
+	}
+	has := func(vnet, want string) bool {
+		for _, r := range routes[vnet] {
+			if r == want {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range []struct{ vnet, want string }{
+		{"vnet-prod", "10.0.0.0/16 vgw gateway"},
+		{"vnet-prod", "10.1.0.0/16 vgw assumed"},
+		{"vnet-prod", "192.168.50.0/24 vgw gateway"},
+		{"vnet-hub", "10.0.0.0/16 vgw gateway"},
+		{"vnet-apps-neu", "192.168.60.0/24 tgw hub"},
+	} {
+		if !has(c.vnet, c.want) {
+			t.Errorf("%s: missing %q in %v", c.vnet, c.want, routes[c.vnet])
+		}
+	}
+	if len(routes["vnet-dev"]) != 0 {
+		t.Errorf("dev does not use remote gateways but got %v", routes["vnet-dev"])
+	}
+	// The on-prem ranges the VPN connections reach become on-prem sites.
+	var sites []string
+	for _, s := range e.OnPrem {
+		sites = append(sites, s.Name)
+	}
+	if !strings.Contains(strings.Join(sites, ","), "On-prem via Azure VPN (site-paris)") {
+		t.Errorf("on-prem sites: %v", sites)
+	}
+	for _, v := range e.VIFs {
+		if len(v.Gateways) != 1 || !strings.HasSuffix(v.Gateways[0], "/ergw-hub") {
+			t.Errorf("circuit peering gateways: %v", v.Gateways)
+		}
 	}
 }

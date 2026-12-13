@@ -196,7 +196,7 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) bool {
 		loc, _ := v["location"].(string)
 		name, _ := v["name"].(string)
 		p := props(v)
-		rt := model.RouteTable{Ref: k.ref(id, name, loc)}
+		rt := model.RouteTable{Ref: k.ref(id, name, loc), NoGatewayRoutes: boolOf(p, "disableBgpRoutePropagation")}
 		if rs, ok := p["routes"].([]any); ok {
 			for _, r := range rs {
 				rm, _ := r.(map[string]any)
@@ -235,6 +235,7 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) bool {
 	}
 
 	k.firewalls(ctx, e, skip)
+	k.gateways(ctx, e, skip)
 	return true
 }
 
@@ -262,7 +263,7 @@ func (k *Collector) firewalls(ctx context.Context, e *model.Estate, skip func(st
 					Status: str(cp, "provisioningState"), IP: str(cp, "privateIPAddress")})
 			}
 		}
-		// A firewall in a Virtual WAN hub has no IP configurations; its hub comes with milestone 3.
+		// A firewall in a Virtual WAN hub (secured hub) has no IP configurations: its "VPC" is the hub.
 		if hub := str(p, "virtualHub", "id"); hub != "" && fw.VPCID == "" {
 			fw.VPCID = hub
 			ip := ""

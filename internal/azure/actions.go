@@ -18,6 +18,22 @@ var Actions = []string{
 	"Microsoft.Network/azureFirewalls/read",                         // Azure Firewall
 	"Microsoft.Network/firewallPolicies/read",                       // policy name
 	"Microsoft.Network/firewallPolicies/ruleCollectionGroups/read",  // rule collection group names
+	// Milestone 3: gateways, Virtual WAN and ExpressRoute.
+	"Microsoft.Resources/subscriptions/resources/read",                    // find gateways and connections (listed per resource group otherwise)
+	"Microsoft.Network/publicIPAddresses/read",                            // gateway public IPs
+	"Microsoft.Network/virtualHubs/read",                                  // Virtual WAN hubs
+	"Microsoft.Network/virtualHubs/hubVirtualNetworkConnections/read",     // hub to VNet connections
+	"Microsoft.Network/virtualHubs/hubRouteTables/read",                   // hub route tables
+	"Microsoft.Network/virtualHubs/routingIntent/read",                    // secured hub routing intent
+	"Microsoft.Network/vpnGateways/read",                                  // Virtual WAN VPN gateways
+	"Microsoft.Network/vpnGateways/vpnConnections/read",                   // their site connections
+	"Microsoft.Network/vpnSites/read",                                     // Virtual WAN VPN sites
+	"Microsoft.Network/expressRouteGateways/read",                         // Virtual WAN ExpressRoute gateways
+	"Microsoft.Network/expressRouteGateways/expressRouteConnections/read", // their circuit connections
+	"Microsoft.Network/expressRouteCircuits/read",                         // circuits and peerings
+	"Microsoft.Network/virtualNetworkGateways/read",                       // VPN and ExpressRoute gateways in a VNet
+	"Microsoft.Network/connections/read",                                  // gateway connections
+	"Microsoft.Network/localNetworkGateways/read",                         // on-prem ends of VPNs
 }
 
 // RoleDefinition is the custom role, in the form `az role definition create` takes.
@@ -27,7 +43,7 @@ func RoleDefinition() []byte {
 	role := map[string]any{
 		"Name":             "PathSight Network Reader",
 		"IsCustom":         true,
-		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables and Azure Firewall. Generated from internal/azure/actions.go.",
+		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways. Generated from internal/azure/actions.go.",
 		"Actions":          acts,
 		"NotActions":       []string{},
 		"DataActions":      []string{},

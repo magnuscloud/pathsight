@@ -2,6 +2,7 @@ import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import type { Info } from "./lib/types";
 import { useApi } from "./lib/useApi";
 import Topology from "./pages/Topology";
+import Hybrid from "./pages/Hybrid";
 import Planned from "./pages/Planned";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
@@ -14,7 +15,7 @@ const screens = [
   { path: "/topology", label: "Topology" },
   { path: "/path-analyzer", label: "Path Analyzer", blurb: "Pick a source and destination and see the forward and return path hop by hop, with the route that decided each hop, the firewall on the way, an asymmetry flag and a verdict. Every path is labelled “calculated”." },
   { path: "/dns", label: "DNS Explorer", blurb: "Resolve a name from a chosen VPC: which Resolver rule or hosted zone decides, and which network path the query takes." },
-  { path: "/hybrid", label: "Hybrid Connectivity", blurb: "Direct Connect links, virtual interfaces and BGP status, DX gateways with allowed prefixes, VPN tunnels and on-prem sites." },
+  { path: "/hybrid", label: "Hybrid Connectivity", built: true },
   { path: "/findings", label: "Findings", blurb: "Broken, asymmetric or single-path flows and DNS gaps, each with resource, severity, evidence, impact and a suggested fix." },
   { path: "/reports", label: "Reports", blurb: "Markdown and PDF report with diagrams, plus saved scans to compare." },
   { path: "/diagnostics", label: "Diagnostics" },
@@ -59,7 +60,8 @@ export default function App() {
           <Route path="/connect-azure" element={<ConnectAzure />} />
           <Route path="/topology" element={<Topology />} />
           <Route path="/diagnostics" element={<Diagnostics />} />
-          {screens.slice(3, -1).map((s) => (
+          <Route path="/hybrid" element={<Hybrid />} />
+          {screens.slice(3, -1).filter((s) => !s.built).map((s) => (
             <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
           ))}
           <Route path="*" element={<Navigate to="/topology" replace />} />

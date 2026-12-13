@@ -178,3 +178,30 @@ export interface AzureStatus {
   cache: Record<string, ScanCache>;
   scan: ScanJob;
 }
+
+// Hybrid Connectivity (GET /api/v1/hybrid, see internal/hybrid).
+export interface HybridLocation { name: string; links: number }
+export interface Resilience {
+  provider: string;
+  gateway: string;
+  name: string;
+  locations: HybridLocation[];
+  links: number;
+  tier: "none" | "single" | "high" | "maximum";
+  target?: string;
+  next?: string;
+}
+export interface HybridVIF { provider: string; id: string; name: string; type: string; link: string; vlan: number; bgp: string; gateway?: string; prefixes?: string[]; note?: string }
+export interface Tunnel { outsideIp: string; status: string; acceptedRoutes?: number }
+export interface HybridVPN { provider: string; id: string; name: string; gateway: string; peer: string; peerIp?: string; routing: string; state: string; tunnels: Tunnel[]; ranges?: string[] }
+export interface HybridGateway { provider: string; id: string; name: string; kind: string; sku?: string; in?: string; bgp: boolean; activeActive: boolean; publicIps?: string[]; asn?: number }
+export interface HybridHub { id: string; name: string; wan: string; region: string; prefix: string; vnets: number; vpns: number; circuits: number; routingIntent?: string[]; firewall?: string }
+export interface HybridSite { name: string; cidrs: string[]; source: string; from: string }
+export interface Hybrid {
+  resilience: Resilience[];
+  vifs: HybridVIF[];
+  vpns: HybridVPN[];
+  gateways: HybridGateway[];
+  hubs: HybridHub[];
+  sites: HybridSite[];
+}

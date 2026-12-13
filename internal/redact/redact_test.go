@@ -79,7 +79,7 @@ func TestRedactAzure(t *testing.T) {
 	r := Estate(e)
 	b, _ := json.Marshal(r)
 	out := string(b)
-	for _, leak := range []string{demo.AzHub, demo.AzLocked, "a1b2c3d4", "f00dfeed", "rg-net", "RG-Finance-Net", "rg-finance-net", "vnet-hub", "VNET-HUB", "vnet-prod", "azfw-hub", "fwpolicy-hub", "jo.bloggs", "fabrikam", "Fabrikam", "net-hub-sub", "10.0.0.0"} {
+	for _, leak := range []string{demo.AzHub, demo.AzLocked, "a1b2c3d4", "f00dfeed", "rg-net", "RG-Finance-Net", "rg-finance-net", "vnet-hub", "VNET-HUB", "vnet-prod", "azfw-hub", "fwpolicy-hub", "jo.bloggs", "fabrikam", "Fabrikam", "net-hub-sub", "10.200.0.0", "lng-hq", "lng-dublin", "er-fabrikam-ams", "vhub-neu", "vwan-fabrikam", "site-paris", "vpngw-hub", "ergw-hub", "203.0.113.10", "20.50.10.1", "192.168.60.0"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("redacted Azure estate still contains %q", leak)
 		}
