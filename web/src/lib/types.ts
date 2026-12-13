@@ -125,7 +125,25 @@ export interface SetupAccount {
   stagePinned?: boolean;
   regions?: string[];
   auth?: string;
-  cache?: { status: "ok" | "partial" | "failed"; scannedAt: string; skips: number; error?: string; stale?: boolean };
+  cache?: ScanCache;
+}
+
+export interface ScanCache {
+  status: "ok" | "partial" | "failed";
+  scannedAt: string;
+  skips: number;
+  error?: string;
+  stale?: boolean;
+}
+
+export interface ScanJob {
+  running: boolean;
+  done: number;
+  total: number;
+  cached: number;
+  account?: string;
+  error?: string;
+  scanId?: string;
 }
 
 export interface SetupStatus {
@@ -136,7 +154,7 @@ export interface SetupStatus {
   login: { active: boolean; userCode?: string; url?: string; expiresAt?: string; error?: string };
   accounts: SetupAccount[];
   selected: number;
-  scan: { running: boolean; done: number; total: number; cached: number; account?: string; error?: string; scanId?: string };
+  scan: ScanJob;
 }
 
 export interface AzureChoice {
@@ -156,4 +174,7 @@ export interface AzureStatus {
   subscriptions: AzureChoice[];
   selected: number;
   error?: string;
+  // Each subscription's last scan, by subscription ID.
+  cache: Record<string, ScanCache>;
+  scan: ScanJob;
 }

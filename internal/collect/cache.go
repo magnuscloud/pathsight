@@ -87,11 +87,12 @@ func firstError(frag *model.Estate) string {
 // FileCache keeps entries as JSON files readable only by the user.
 type FileCache struct{ Dir string }
 
-var idRE = regexp.MustCompile(`^[0-9]{12}$`)
+// An AWS account ID, or an Azure subscription ID (a GUID).
+var idRE = regexp.MustCompile(`^(?:[0-9]{12}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
 
 func (c FileCache) path(id string) (string, error) {
 	if !idRE.MatchString(id) {
-		return "", fmt.Errorf("not an account id: %q", id)
+		return "", fmt.Errorf("not an account or subscription id: %q", id)
 	}
 	return filepath.Join(c.Dir, id+".json"), nil
 }
