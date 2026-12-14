@@ -46,6 +46,9 @@ type Endpoint struct {
 	Site     string `json:"site,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Account  string `json:"account,omitempty"`
+	// Instance is the EC2 instance or Azure VM network interface that has the
+	// address, when one does; its security groups are then checked.
+	Instance string `json:"instance,omitempty"`
 	Label    string `json:"label"`
 }
 
@@ -90,6 +93,8 @@ type Result struct {
 	Bypass     string   `json:"bypass,omitempty"`
 	Notes      []string `json:"notes,omitempty"`
 	Calculated bool     `json:"calculated"`
+	// Ports is the port check, when a port was asked for.
+	Ports *PortCheck `json:"ports,omitempty"`
 }
 
 // Flow verdicts.
@@ -138,8 +143,16 @@ func ParseEndpoint(e *model.Estate, ip, vpc, site string) (Endpoint, error) {
 		if sn == "" {
 			sn = FirstSubnet(e, v.ID)
 		}
-		return Endpoint{Kind: KindCloud, IP: ip, VPCID: v.ID, SubnetID: sn, Provider: v.Provider, Account: v.Account,
-			Label: acctName(e, v.Account) + " · " + name(v.Ref) + " · " + ip}, nil
+		ep := Endpoint{Kind: KindCloud, IP: ip, VPCID: v.ID, SubnetID: sn, Provider: v.Provider, Account: v.Account,
+			Label: acctName(e, v.Account) + " · " + name(v.Ref) + " · " + ip}
+		if in := instanceByIP(e, v.ID, ip); in != nil {
+			ep.Instance = in.ID
+			if in.SubnetID != "" {
+				ep.SubnetID = in.SubnetID
+			}
+			ep.Label = acctName(e, v.Account) + " · " + name(v.Ref) + " · " + name(in.Ref) + " · " + ip
+		}
+		return ep, nil
 	}
 	if s := siteOf(e, ip); s != "" {
 		return Endpoint{Kind: KindOnPrem, IP: ip, Site: s, Label: "on-prem " + s + " · " + ip}, nil

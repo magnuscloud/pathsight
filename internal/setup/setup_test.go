@@ -256,7 +256,7 @@ func TestStatusShowsPerAccountScanResultAndScanOptionsReachTheScanner(t *testing
 		{ID: "111111111111", Name: "net-hub", Role: "ReadOnlyAccess", Status: "ok", ScannedAt: now.Add(-3 * time.Hour)},
 		{ID: "333333333333", Name: "audit", Role: "OldRole", Status: "partial", Skips: 2, Error: "ec2:DescribeVpcs denied", ScannedAt: now},
 	} {
-		e.Schema = 1
+		e.Schema, e.Reads = 1, collect.ReadsVersion
 		if err := fc.Save(&e); err != nil {
 			t.Fatal(err)
 		}

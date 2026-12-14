@@ -69,7 +69,7 @@ func TestRegionsListedFromAccountWithLastScanAndSaved(t *testing.T) {
 		{Account: "111111111111", Region: "ap-northeast-1", Service: "ec2", Call: "DescribeSubnets", Error: scp, Denied: true},
 		{Account: "111111111111", Region: "eu-central-1", Service: "ec2", Call: "DescribeVpcs", Error: "RequestLimitExceeded"},
 	}
-	if err := (collect.FileCache{Dir: m.Paths.Cache}).Save(&collect.CachedAccount{Schema: model.SchemaVersion, ID: "111111111111", Role: "ReadOnlyAccess",
+	if err := (collect.FileCache{Dir: m.Paths.Cache}).Save(&collect.CachedAccount{Schema: model.SchemaVersion, Reads: collect.ReadsVersion, ID: "111111111111", Role: "ReadOnlyAccess",
 		ScannedAt: time.Now(), Status: model.StatusPartial, Skips: 3, Seen: []string{"eu-west-1"}, Fragment: frag}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestRegionsFallBackWhenAccountCannotBeAsked(t *testing.T) {
 	}
 	frag := model.NewEstate("")
 	frag.Regions = []string{"eu-west-1"}
-	if err := (collect.FileCache{Dir: m.Paths.Cache}).Save(&collect.CachedAccount{Schema: model.SchemaVersion, ID: "333333333333", Role: "SecurityAudit",
+	if err := (collect.FileCache{Dir: m.Paths.Cache}).Save(&collect.CachedAccount{Schema: model.SchemaVersion, Reads: collect.ReadsVersion, ID: "333333333333", Role: "SecurityAudit",
 		ScannedAt: time.Now(), Status: model.StatusOK, Fragment: frag}); err != nil {
 		t.Fatal(err)
 	}

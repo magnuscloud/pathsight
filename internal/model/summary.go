@@ -24,6 +24,7 @@ func Summarize(e *Estate) Summary {
 		"dxConnections": len(e.DXConnections), "vifs": len(e.VIFs), "dxGateways": len(e.DXGateways), "vpns": len(e.VPNs),
 		"firewalls": len(e.Firewalls), "natGateways": len(e.NATs), "loadBalancers": len(e.LoadBalancers),
 		"resolverEndpoints": len(e.ResolverEndpoints), "resolverRules": len(e.ResolverRules), "hostedZones": len(e.HostedZones),
+		"instances": len(e.Instances),
 	}
 	s := Summary{Name: e.Name, Demo: e.Demo, ScannedAt: e.ScannedAt.UTC().Format("2006-01-02T15:04:05Z"), Regions: e.Regions,
 		Counts: c, Accounts: e.Accounts, Skipped: len(e.Skipped), OnPrem: e.OnPrem}

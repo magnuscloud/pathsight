@@ -538,6 +538,83 @@ type DNSFirewallAssociation struct {
 	Status      string `json:"status"`
 }
 
+// ---- Workloads and traffic filters ----------------------------------------
+
+// Instance is a workload with an address in a VPC or VNet: an EC2 instance,
+// or an Azure VM (read from its network interface; a NIC with no VM is kept
+// under its own name). Path Analyzer offers them as sources and destinations.
+type Instance struct {
+	Ref
+	VPCID      string   `json:"vpcId"`
+	SubnetID   string   `json:"subnetId"`
+	PrivateIPs []string `json:"privateIps"`
+	PublicIP   string   `json:"publicIp,omitempty"`
+	State      string   `json:"state,omitempty"` // running, stopped, ... (AWS)
+	// SecurityGroups are the instance's security groups (AWS), or the network
+	// security group on the VM's network interface (Azure).
+	SecurityGroups []string `json:"securityGroups,omitempty"`
+	// AppGroups are the Azure application security groups of the NIC.
+	AppGroups []string `json:"appGroups,omitempty"`
+}
+
+// PortRange is an inclusive range of ports.
+type PortRange struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
+// FilterRule is one rule of a security group, a network ACL or an Azure
+// network security group. Peers are the other side of the traffic: the
+// source of an inbound rule, the destination of an outbound one.
+type FilterRule struct {
+	Inbound  bool   `json:"inbound"`
+	Allow    bool   `json:"allow"`
+	Priority int    `json:"priority,omitempty"` // NACL rule number or NSG priority; lower is evaluated first
+	Protocol string `json:"protocol"`           // tcp, udp, icmp, all, or an IP protocol number
+	// Ports is empty for every port.
+	Ports []PortRange `json:"ports,omitempty"`
+	// Peers are CIDRs, "*" or Azure service tags (VirtualNetwork, Internet, ...).
+	Peers       []string `json:"peers,omitempty"`
+	PrefixLists []string `json:"prefixLists,omitempty"`
+	// Groups are referenced security groups (AWS) or application security
+	// groups (Azure) on the peer side.
+	Groups []string `json:"groups,omitempty"`
+	// Locals (Azure) are the prefixes on this side: the destination of an
+	// inbound rule, the source of an outbound one. Empty means any.
+	Locals      []string `json:"locals,omitempty"`
+	LocalGroups []string `json:"localGroups,omitempty"`
+	// SourcePorts (Azure) is set when the rule only matches some source ports.
+	SourcePorts bool   `json:"sourcePorts,omitempty"`
+	Default     bool   `json:"default,omitempty"` // an Azure default rule
+	Name        string `json:"name,omitempty"`
+}
+
+// Security group kinds.
+const (
+	GroupSG  = "sg"  // AWS security group: stateful, allow rules only
+	GroupNSG = "nsg" // Azure network security group: stateful, allow and deny in priority order
+)
+
+// SecurityGroup is an AWS security group or an Azure network security group.
+type SecurityGroup struct {
+	Ref
+	VPCID string `json:"vpcId,omitempty"`
+	Kind  string `json:"kind"`
+	// Subnets (Azure) are the subnets the network security group is attached to.
+	Subnets []string     `json:"subnets,omitempty"`
+	Rules   []FilterRule `json:"rules"`
+}
+
+// NetworkACL is an AWS network ACL: stateless, rules evaluated in rule-number
+// order on the subnets it is associated with.
+type NetworkACL struct {
+	Ref
+	VPCID   string       `json:"vpcId"`
+	Default bool         `json:"default,omitempty"`
+	Subnets []string     `json:"subnets,omitempty"`
+	Rules   []FilterRule `json:"rules"`
+}
+
 // ---- On-prem -------------------------------------------------------------
 
 // OnPremSite is a boundary: AWS APIs cannot see on-prem routing, so the CIDRs
@@ -600,6 +677,10 @@ type Estate struct {
 	RuleAssocs        []ResolverRuleAssociation `json:"resolverRuleAssociations,omitempty"`
 	HostedZones       []HostedZone              `json:"hostedZones,omitempty"`
 	DNSFirewall       []DNSFirewallAssociation  `json:"dnsFirewallAssociations,omitempty"`
+
+	Instances      []Instance      `json:"instances,omitempty"`
+	SecurityGroups []SecurityGroup `json:"securityGroups,omitempty"`
+	NetworkACLs    []NetworkACL    `json:"networkAcls,omitempty"`
 
 	OnPrem []OnPremSite `json:"onPrem,omitempty"`
 }

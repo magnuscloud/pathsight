@@ -20,7 +20,10 @@ import (
 // account is not scanned again until it needs to be: it is new, failed, only
 // partly read, its role or regions changed, or the person asks for a rescan.
 type CachedAccount struct {
-	Schema    int       `json:"schema"`
+	Schema int `json:"schema"`
+	// Reads is the ReadsVersion of the scan that wrote the entry: an entry
+	// written before the scan read something new is read again.
+	Reads     int       `json:"reads,omitempty"`
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Role      string    `json:"role"`    // the role it was read with
@@ -38,6 +41,11 @@ type CachedAccount struct {
 	// Fragment is the account's raw data before it is merged with the others.
 	Fragment *model.Estate `json:"fragment"`
 }
+
+// ReadsVersion goes up when a scan starts reading something new, so cached
+// accounts are read again once. 2: instances, security groups, network ACLs
+// (AWS) and network interfaces and network security groups (Azure).
+const ReadsVersion = 2
 
 // AccountCache stores one entry per account.
 type AccountCache interface {

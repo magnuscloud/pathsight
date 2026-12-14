@@ -252,3 +252,32 @@ type changedSpoke struct{ spokeEC2 }
 func (changedSpoke) DescribeVpcs(context.Context, *ec2.DescribeVpcsInput, ...func(*ec2.Options)) (*ec2.DescribeVpcsOutput, error) {
 	return &ec2.DescribeVpcsOutput{Vpcs: []ec2types.Vpc{{VpcId: aws.String("vpc-new"), CidrBlock: aws.String("10.99.0.0/16")}}}, nil
 }
+
+// An entry written before a scan read instances and filters is read again
+// once, so the new data shows up without a forced rescan.
+func TestCacheRereadsEntriesFromOlderScans(t *testing.T) {
+	cl, o, fc := cacheFixture(t)
+	ctx := context.Background()
+	if _, err := Scan(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	cl.live()
+	old, err := fc.Load("111111111111")
+	if err != nil || old == nil || old.Reads != ReadsVersion {
+		t.Fatalf("entry: %+v %v", old, err)
+	}
+	old.Reads = 0
+	if err := fc.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	live := cl.live()
+	if !live["111111111111"] || live["222222222222"] {
+		t.Errorf("only the older entry should be read again: %v", live)
+	}
+	if e, _ := fc.Load("111111111111"); e == nil || e.Reads != ReadsVersion {
+		t.Errorf("rescanned entry should carry the current reads version: %+v", e)
+	}
+}

@@ -15,6 +15,8 @@
     "Microsoft.Network/firewallPolicies/read",
     "Microsoft.Network/firewallPolicies/ruleCollectionGroups/read",
     "Microsoft.Network/localNetworkGateways/read",
+    "Microsoft.Network/networkInterfaces/read",
+    "Microsoft.Network/networkSecurityGroups/read",
     "Microsoft.Network/privateDnsZones/ALL/read",
     "Microsoft.Network/privateDnsZones/read",
     "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
@@ -37,7 +39,7 @@
     "/subscriptions/00000000-0000-0000-0000-000000000000"
   ],
   "DataActions": [],
-  "Description": "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways, Private DNS and DNS Private Resolver. Generated from internal/azure/actions.go.",
+  "Description": "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways, Private DNS, DNS Private Resolver, network interfaces and network security groups. Generated from internal/azure/actions.go.",
   "IsCustom": true,
   "Name": "PathSight Network Reader",
   "NotActions": [],

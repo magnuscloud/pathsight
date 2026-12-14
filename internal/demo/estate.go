@@ -114,6 +114,7 @@ func estate(extra func(*model.Estate)) *model.Estate {
 	b.hybrid()
 	b.edge()
 	b.dns()
+	b.workloads()
 	if extra != nil {
 		extra(e)
 	}

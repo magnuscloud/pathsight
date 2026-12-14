@@ -203,7 +203,7 @@ func (m *Manager) statusOf(st *auth.State) Status {
 			v.Regions = c.Seen
 			regionsChanged := !collect.SameRegions(c.Regions, out.Regions)
 			v.Cache = &CacheView{Status: c.Status, ScannedAt: c.ScannedAt, Skips: c.Skips, Error: c.Error,
-				Stale: c.Role != a.Role || regionsChanged, RegionsChanged: regionsChanged}
+				Stale: c.Role != a.Role || regionsChanged || c.Reads < collect.ReadsVersion, RegionsChanged: regionsChanged}
 		}
 		if v.Selected {
 			out.Selected++

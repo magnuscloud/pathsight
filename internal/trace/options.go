@@ -19,6 +19,28 @@ type Place struct {
 	CIDRs    []string `json:"cidrs"`
 	// Example is an address inside the place to prefill.
 	Example string `json:"example"`
+	// Instances are the EC2 instances or Azure VMs in a VPC or VNet.
+	Instances []Workload `json:"instances,omitempty"`
+}
+
+// Workload is an instance or VM offered as an end.
+type Workload struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	IP     string `json:"ip"`
+	Subnet string `json:"subnet,omitempty"`
+	State  string `json:"state,omitempty"`
+}
+
+// Target is an internet or on-prem address offered as an end, with the port
+// usually checked on it. The person can add their own in the UI.
+type Target struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"` // internet, onprem
+	IP    string `json:"ip"`
+	Site  string `json:"site,omitempty"`
+	Proto string `json:"proto,omitempty"`
+	Port  int    `json:"port,omitempty"`
 }
 
 // Preset is a ready-made trace worth trying.
@@ -27,15 +49,20 @@ type Preset struct {
 	From     string `json:"from"`
 	FromVPC  string `json:"fromVpc,omitempty"`
 	FromSite string `json:"fromSite,omitempty"`
+	FromInst string `json:"fromInstance,omitempty"`
 	To       string `json:"to"`
 	ToVPC    string `json:"toVpc,omitempty"`
 	ToSite   string `json:"toSite,omitempty"`
+	ToInst   string `json:"toInstance,omitempty"`
+	Proto    string `json:"proto,omitempty"`
+	Port     int    `json:"port,omitempty"`
 }
 
 // Choices are what the Path Analyzer offers.
 type Choices struct {
 	Clouds  []Place  `json:"clouds"`
 	Sites   []Place  `json:"sites"`
+	Targets []Target `json:"targets"`
 	Presets []Preset `json:"presets"`
 }
 
@@ -43,14 +70,14 @@ type Choices struct {
 // traces worth trying: a production network to each on-prem site, to its
 // neighbours, across clouds and to the internet.
 func Options(e *model.Estate) Choices {
-	c := Choices{Clouds: []Place{}, Sites: []Place{}, Presets: []Preset{}}
+	c := Choices{Clouds: []Place{}, Sites: []Place{}, Targets: []Target{}, Presets: []Preset{}}
 	for _, v := range e.VPCs {
 		kind := "vpc"
 		if v.Provider == model.ProviderAzure {
 			kind = "vnet"
 		}
 		c.Clouds = append(c.Clouds, Place{ID: v.ID, Name: acctName(e, v.Account) + " · " + name(v.Ref), Kind: kind,
-			Account: v.Account, Region: v.Region, Provider: v.Provider, CIDRs: v.CIDRs, Example: example(e, v.ID)})
+			Account: v.Account, Region: v.Region, Provider: v.Provider, CIDRs: v.CIDRs, Example: example(e, v.ID), Instances: workloadsIn(e, v.ID)})
 	}
 	sort.SliceStable(c.Clouds, func(i, j int) bool {
 		if c.Clouds[i].Provider != c.Clouds[j].Provider {
@@ -68,6 +95,7 @@ func Options(e *model.Estate) Choices {
 	sort.SliceStable(c.Sites, func(i, j int) bool {
 		return siteRank(e, c.Sites[i].ID) < siteRank(e, c.Sites[j].ID)
 	})
+	c.Targets = targets(e, c.Sites)
 
 	// A source per provider: the first VPC or VNet named like production that
 	// is not a hub, then any VPC or VNet that is not a hub.
@@ -112,6 +140,51 @@ func Options(e *model.Estate) Choices {
 		c.Presets = append(c.Presets, Preset{Label: short(s.Name) + " → internet", From: s.Example, FromVPC: s.ID, To: "8.8.8.8"})
 	}
 	return c
+}
+
+// workloadsIn lists the instances or VMs of a VPC or VNet, running ones first.
+func workloadsIn(e *model.Estate, vpcID string) []Workload {
+	var out []Workload
+	for _, in := range e.Instances {
+		if !strings.EqualFold(in.VPCID, vpcID) || len(in.PrivateIPs) == 0 {
+			continue
+		}
+		out = append(out, Workload{ID: in.ID, Name: name(in.Ref), IP: in.PrivateIPs[0], Subnet: subnetName(e, in.SubnetID), State: in.State})
+	}
+	stopped := func(w Workload) bool { return w.State != "" && w.State != "running" }
+	sort.SliceStable(out, func(i, j int) bool {
+		if stopped(out[i]) != stopped(out[j]) {
+			return !stopped(out[i])
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// targets are the ready-made internet and on-prem ends: a public address
+// for internet egress, and each on-prem site's DNS servers (or a host in its
+// first range). The person adds their own in the UI.
+func targets(e *model.Estate, sites []Place) []Target {
+	out := []Target{{Name: "Public DNS over HTTPS", Kind: "internet", IP: "8.8.8.8", Proto: "tcp", Port: 443}}
+	for _, p := range sites {
+		var dns []string
+		for _, s := range e.OnPrem {
+			if s.Name == p.ID {
+				dns = s.DNSServers
+			}
+		}
+		if len(dns) > 0 {
+			for i, ip := range dns {
+				if i >= 2 {
+					break
+				}
+				out = append(out, Target{Name: p.Name + " DNS server", Kind: "onprem", IP: ip, Site: p.ID, Proto: "udp", Port: 53})
+			}
+			continue
+		}
+		out = append(out, Target{Name: p.Name + " host", Kind: "onprem", IP: p.Example, Site: p.ID, Proto: "tcp", Port: 443})
+	}
+	return out
 }
 
 // example is an address in a workload subnet of a VPC or VNet (not a gateway,

@@ -179,6 +179,7 @@ func azureEstate(extra func(*model.Estate)) *model.Estate {
 		Tunnels: []model.VPNTunnel{{OutsideIP: "20.60.10.1", Status: "UP"}, {OutsideIP: "20.60.10.2", Status: "UP"}}})
 
 	azureDNS(e, hubID, prodID, devID, appsID)
+	azureWorkloads(e)
 	if extra != nil {
 		extra(e)
 	}

@@ -103,7 +103,7 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 			if !cached {
 				frag, regions, ok := scanAccount(ctx, o, a)
 				status, msg := statusOf(frag, ok)
-				entry = &CachedAccount{Schema: model.SchemaVersion, ID: a.ID, Name: a.Name, Role: a.Role, Regions: o.Regions,
+				entry = &CachedAccount{Schema: model.SchemaVersion, Reads: ReadsVersion, ID: a.ID, Name: a.Name, Role: a.Role, Regions: o.Regions,
 					ScannedAt: now().UTC(), Status: status, Skips: len(frag.Skipped), Error: msg, Fragment: frag}
 				entry.Fragment.Regions = regions
 				entry.Stage = model.InferStageFor(a.Name, frag.VPCs)
@@ -113,7 +113,7 @@ func Scan(ctx context.Context, o Options) (*model.Estate, error) {
 				// the rescan failed, and try again next time.
 				if status == model.StatusFailed && o.Cache != nil {
 					if prev, err := o.Cache.Load(a.ID); err == nil && prev.usable(a, o.Regions, now(), 0) && (prev.Status != model.StatusFailed || prev.Kept) {
-						entry = &CachedAccount{Schema: prev.Schema, ID: prev.ID, Name: a.Name, Role: prev.Role, Regions: prev.Regions, ScannedAt: prev.ScannedAt,
+						entry = &CachedAccount{Schema: prev.Schema, Reads: prev.Reads, ID: prev.ID, Name: a.Name, Role: prev.Role, Regions: prev.Regions, ScannedAt: prev.ScannedAt,
 							Status: model.StatusFailed, Skips: prev.Skips, Error: "rescan failed, showing the earlier scan: " + msg, Fragment: prev.Fragment, Kept: true, Stage: prev.Stage, Seen: prev.Seen}
 					}
 				}
@@ -206,6 +206,7 @@ func scanRegion(ctx context.Context, o Options, a auth.Account, region string) *
 	cfg := o.Config(a, region)
 	ec := o.Clients.EC2(cfg)
 	s.vpcCore(ctx, ec)
+	s.workloads(ctx, ec)
 	s.transit(ctx, ec)
 	s.vpn(ctx, ec)
 	s.directConnect(ctx, o.Clients.DX(cfg))
@@ -223,7 +224,7 @@ func reuse(o Options, a auth.Account, now time.Time) (*CachedAccount, bool) {
 		return nil, false
 	}
 	c, err := o.Cache.Load(a.ID)
-	if err != nil || !c.usable(a, o.Regions, now, o.MaxAge) {
+	if err != nil || c == nil || c.Reads < ReadsVersion || !c.usable(a, o.Regions, now, o.MaxAge) {
 		return nil, false
 	}
 	if len(o.Only) > 0 {

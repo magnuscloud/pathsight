@@ -43,6 +43,9 @@ func absorb(est, f *model.Estate) {
 	est.RuleAssocs = append(est.RuleAssocs, f.RuleAssocs...)
 	est.HostedZones = append(est.HostedZones, f.HostedZones...)
 	est.DNSFirewall = append(est.DNSFirewall, f.DNSFirewall...)
+	est.Instances = append(est.Instances, f.Instances...)
+	est.SecurityGroups = append(est.SecurityGroups, f.SecurityGroups...)
+	est.NetworkACLs = append(est.NetworkACLs, f.NetworkACLs...)
 }
 
 // dedupe keeps one item per key. The merge function chooses between two

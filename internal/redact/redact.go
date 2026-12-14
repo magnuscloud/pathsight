@@ -265,7 +265,8 @@ func isHost(key, v string) bool {
 func isPlaceholderSafe(s string) bool {
 	switch strings.ToLower(s) {
 	case "default", "local", "main", "inbound", "outbound",
-		"azurefirewallsubnet", "azurefirewallmanagementsubnet", "gatewaysubnet", "azurebastionsubnet", "routeserversubnet":
+		"azurefirewallsubnet", "azurefirewallmanagementsubnet", "gatewaysubnet", "azurebastionsubnet", "routeserversubnet",
+		"allowvnetinbound", "allowazureloadbalancerinbound", "denyallinbound", "allowvnetoutbound", "allowinternetoutbound", "denyalloutbound":
 		return true
 	}
 	return false

@@ -79,7 +79,7 @@ func ScanAzure(ctx context.Context, o AzureOptions) (*model.Estate, error) {
 				frag.Provider = model.ProviderAzure
 				ok := o.Read(ctx, s, frag)
 				status, msg := statusOf(frag, ok)
-				entry = &CachedAccount{Schema: model.SchemaVersion, ID: s.ID, Name: s.Name, ScannedAt: now().UTC(),
+				entry = &CachedAccount{Schema: model.SchemaVersion, Reads: ReadsVersion, ID: s.ID, Name: s.Name, ScannedAt: now().UTC(),
 					Status: status, Skips: len(frag.Skipped), Error: msg, Fragment: frag}
 				entry.Seen = model.AccountRegions(frag)[s.ID]
 				frag.Regions = entry.Seen
@@ -87,7 +87,7 @@ func ScanAzure(ctx context.Context, o AzureOptions) (*model.Estate, error) {
 				// As for AWS: a rescan that could not read the subscription at all keeps the earlier data.
 				if status == model.StatusFailed && o.Cache != nil {
 					if prev, err := o.Cache.Load(s.ID); err == nil && prev.usable(a, nil, now(), 0) && (prev.Status != model.StatusFailed || prev.Kept) {
-						entry = &CachedAccount{Schema: prev.Schema, ID: prev.ID, Name: s.Name, ScannedAt: prev.ScannedAt, Status: model.StatusFailed,
+						entry = &CachedAccount{Schema: prev.Schema, Reads: prev.Reads, ID: prev.ID, Name: s.Name, ScannedAt: prev.ScannedAt, Status: model.StatusFailed,
 							Skips: prev.Skips, Error: "rescan failed, showing the earlier scan: " + msg, Fragment: prev.Fragment, Kept: true, Stage: prev.Stage, Seen: prev.Seen}
 					}
 				}

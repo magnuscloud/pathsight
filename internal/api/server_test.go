@@ -346,3 +346,58 @@ func TestEstateNeverSendsNullLists(t *testing.T) {
 		t.Errorf("estate with no lists: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestTraceFromInstanceWithPort(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	w := do(h, "GET", "/api/v1/paths/trace?fromInstance=i-0app000000000001&toInstance=i-0db0000000000001&proto=tcp&port=5432", "localhost")
+	var r trace.Result
+	if err := json.Unmarshal(w.Body.Bytes(), &r); w.Code != 200 || err != nil {
+		t.Fatalf("trace: %d %v %s", w.Code, err, w.Body.String())
+	}
+	if r.Ports == nil || r.Ports.Result != trace.Allowed || r.From.Instance != "i-0app000000000001" || !strings.Contains(r.From.Label, "prod-app-1") {
+		t.Errorf("app → db 5432: %+v %+v", r.From, r.Ports)
+	}
+	w = do(h, "GET", "/api/v1/paths/trace?from=8.8.8.8&toInstance=i-0web000000000001&port=tcp/22", "localhost")
+	if !strings.Contains(w.Body.String(), `"verdict":"not-reachable"`) || !strings.Contains(w.Body.String(), `"result":"blocked"`) {
+		t.Errorf("internet → web 22: %s", w.Body.String())
+	}
+	for _, q := range []string{"fromInstance=i-nope&to=10.0.0.1", "from=10.20.0.10&to=10.0.0.1&port=99999", "from=10.20.0.10&to=10.0.0.1&proto=gre&port=1"} {
+		if w := do(h, "GET", "/api/v1/paths/trace?"+q, "localhost"); w.Code != 400 {
+			t.Errorf("%s: %d", q, w.Code)
+		}
+	}
+}
+
+func TestRedactedInstanceTrace(t *testing.T) {
+	h := newTestServer(demoSource{demo.Combined()})
+	w := do(h, "GET", "/api/v1/paths/options?redact=1", "localhost")
+	var c trace.Choices
+	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil {
+		t.Fatal(err)
+	}
+	var inst string
+	for _, p := range c.Clouds {
+		for _, in := range p.Instances {
+			if inst == "" {
+				inst = in.ID
+			}
+			for _, l := range []string{"prod-web", "prod-app", "vm-prod", "10.20.", "10.201."} {
+				if strings.Contains(in.Name+in.ID+in.IP, l) {
+					t.Errorf("redacted instance leaks %q: %+v", l, in)
+				}
+			}
+		}
+	}
+	if inst == "" {
+		t.Fatal("no instances in redacted options")
+	}
+	w = do(h, "GET", "/api/v1/paths/trace?redact=1&"+url.Values{"fromInstance": {inst}, "to": {c.Targets[0].IP}, "port": {"443"}}.Encode(), "localhost")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ports"`) {
+		t.Errorf("redacted instance trace: %d %s", w.Code, w.Body.String())
+	}
+	for _, l := range []string{"prod-", "vm-prod", "10.20.", "10.201.", "Contoso"} {
+		if strings.Contains(w.Body.String(), l) {
+			t.Errorf("redacted trace leaks %q", l)
+		}
+	}
+}

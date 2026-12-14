@@ -43,6 +43,9 @@ var Actions = []string{
 	"Microsoft.Network/dnsForwardingRulesets/forwardingRules/read",        // their rules
 	"Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/read",    // their VNet links
 	"Microsoft.Network/localNetworkGateways/read",                         // on-prem ends of VPNs
+	// Path Analyzer: VMs (through their network interfaces) and network security groups.
+	"Microsoft.Network/networkInterfaces/read",     // VM addresses, subnets and the NSG on the NIC
+	"Microsoft.Network/networkSecurityGroups/read", // NSG rules and the subnets they are on
 }
 
 // RoleDefinition is the custom role, in the form `az role definition create` takes.
@@ -52,7 +55,7 @@ func RoleDefinition() []byte {
 	role := map[string]any{
 		"Name":             "PathSight Network Reader",
 		"IsCustom":         true,
-		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways, Private DNS and DNS Private Resolver. Generated from internal/azure/actions.go.",
+		"Description":      "Read-only access to the network settings PathSight maps: VNets, peerings, route tables, Azure Firewall, Virtual WAN, VPN and ExpressRoute gateways, Private DNS, DNS Private Resolver, network interfaces and network security groups. Generated from internal/azure/actions.go.",
 		"Actions":          acts,
 		"NotActions":       []string{},
 		"DataActions":      []string{},

@@ -339,16 +339,37 @@ func writeError(w http.ResponseWriter, code int, err error) {
 }
 
 // traceQuery calculates the flow named by the from/to query parameters.
+// An end can be an instance (fromInstance, toInstance): its address and
+// network are used unless an address is given too. proto and port, when
+// given, are checked against the filters at both ends.
 func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
-	from, err := trace.ParseEndpoint(e, q.Get("from"), q.Get("fromVpc"), q.Get("fromSite"))
+	end := func(p string) (trace.Endpoint, error) {
+		ip, vpc := q.Get(p), q.Get(p+"Vpc")
+		if id := q.Get(p + "Instance"); id != "" {
+			iip, ivpc, err := trace.InstanceEnd(e, id)
+			if err != nil {
+				return trace.Endpoint{}, err
+			}
+			if ip == "" {
+				ip = iip
+			}
+			vpc = ivpc
+		}
+		return trace.ParseEndpoint(e, ip, vpc, q.Get(p+"Site"))
+	}
+	from, err := end("from")
 	if err != nil {
 		return trace.Result{}, fmt.Errorf("source: %w", err)
 	}
-	to, err := trace.ParseEndpoint(e, q.Get("to"), q.Get("toVpc"), q.Get("toSite"))
+	to, err := end("to")
 	if err != nil {
 		return trace.Result{}, fmt.Errorf("destination: %w", err)
 	}
-	return trace.Trace(e, from, to), nil
+	port, err := trace.ParsePort(q.Get("proto"), q.Get("port"))
+	if err != nil {
+		return trace.Result{}, err
+	}
+	return trace.TracePort(e, from, to, port), nil
 }
 
 // compare answers what changed between an earlier saved scan (?base=<id>) and
