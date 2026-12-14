@@ -232,10 +232,42 @@ export interface DNSAnswer {
 }
 
 // Path Analyzer (GET /api/v1/paths/options and /api/v1/paths/trace, see internal/trace).
-export interface Place { id: string; name: string; kind: "vpc" | "vnet" | "site"; account?: string; region?: string; provider?: string; cidrs: string[]; example: string }
-export interface Preset { label: string; from: string; fromVpc?: string; fromSite?: string; to: string; toVpc?: string; toSite?: string }
-export interface PathChoices { clouds: Place[]; sites: Place[]; presets: Preset[] }
-export interface Endpoint { kind: "cloud" | "onprem" | "internet"; ip: string; vpcId?: string; subnetId?: string; site?: string; provider?: string; account?: string; label: string }
+export interface Workload { id: string; name: string; ip: string; subnet?: string; state?: string }
+export interface Place { id: string; name: string; kind: "vpc" | "vnet" | "site"; account?: string; region?: string; provider?: string; cidrs: string[]; example: string; instances?: Workload[] }
+/** An internet or on-prem address to trace to, with the port usually checked on it. */
+export interface Target { name: string; kind: "internet" | "onprem"; ip: string; site?: string; proto?: string; port?: number }
+export interface Preset {
+  label: string;
+  from: string;
+  fromVpc?: string;
+  fromSite?: string;
+  fromInstance?: string;
+  to: string;
+  toVpc?: string;
+  toSite?: string;
+  toInstance?: string;
+  proto?: string;
+  port?: number;
+}
+export interface PathChoices { clouds: Place[]; sites: Place[]; targets?: Target[]; presets: Preset[] }
+export interface Endpoint { kind: "cloud" | "onprem" | "internet"; ip: string; vpcId?: string; subnetId?: string; instance?: string; site?: string; provider?: string; account?: string; label: string }
+/** One filter a flow passes at one end (see internal/trace/ports.go). */
+export interface PortFilterCheck {
+  side: "source" | "destination";
+  what: string;
+  name: string;
+  direction: string;
+  result: "allowed" | "blocked" | "unknown" | "skipped";
+  detail: string;
+  provider?: string;
+}
+export interface PortCheck {
+  port: string;
+  result: "allowed" | "blocked" | "unknown" | "not-checked";
+  summary: string;
+  checks: PortFilterCheck[];
+  notChecked?: string[];
+}
 export interface Hop {
   title: string;
   where: string;
@@ -266,6 +298,7 @@ export interface TraceResult {
   bypass?: string;
   notes?: string[];
   calculated: boolean;
+  ports?: PortCheck;
 }
 
 // Findings (GET /api/v1/findings, see internal/findings).

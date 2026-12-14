@@ -126,7 +126,11 @@ func CheckPorts(e *model.Estate, from, to Endpoint, p Port, r Result) PortCheck 
 			pc.NotChecked = append(pc.NotChecked, "On-prem firewalls and ACLs at "+orDefault(k.Site, "the on-prem end")+" are not known to PathSight.")
 		case KindInternet:
 			if k.IP == to.IP {
-				pc.NotChecked = append(pc.NotChecked, "Whether "+k.IP+" listens on "+p.String()+" is not known; the return traffic is not traced.")
+				listens := "listens on " + p.String()
+				if p.Proto == "icmp" {
+					listens = "answers ping"
+				}
+				pc.NotChecked = append(pc.NotChecked, "Whether "+k.IP+" "+listens+" is not known; the return traffic is not traced.")
 			}
 		}
 	}
@@ -155,11 +159,11 @@ func CheckPorts(e *model.Estate, from, to Endpoint, p Port, r Result) PortCheck 
 	case len(blocked) > 0:
 		pc.Result = Denied
 		b := blocked[0]
-		pc.Summary = fmt.Sprintf("the %s %s at the %s (%s) blocks it: %s", b.What, b.Name, b.Side, b.Direction, b.Detail)
+		pc.Summary = fmt.Sprintf("it is blocked by the %s %s at the %s (%s): %s", b.What, b.Name, b.Side, b.Direction, b.Detail)
 	case len(unknown) > 0:
 		pc.Result = Unknown
 		u := unknown[0]
-		pc.Summary = fmt.Sprintf("the %s %s at the %s (%s) could not be judged: %s", u.What, u.Name, u.Side, u.Direction, u.Detail)
+		pc.Summary = fmt.Sprintf("the %s %s at the %s (%s) could not be checked: %s", u.What, u.Name, u.Side, u.Direction, u.Detail)
 	case len(pc.Checks) == 0:
 		pc.Result = NotChecked
 		pc.Summary = "no security groups, network ACLs or network security groups were checked for " + p.String() + "."

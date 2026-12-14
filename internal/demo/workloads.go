@@ -28,8 +28,8 @@ func tcp(inbound bool, from, to int, peers ...string) model.FilterRule {
 // workloads adds EC2 instances, their security groups and network ACLs. Every
 // VPC gets a default network ACL that allows everything; prod-data has a
 // tighter one on its database subnets. Deliberate flaws: the database's
-// security group only lets the app tier in on 5432, so nonprod and on-prem
-// are blocked, and the data ACL blocks on-prem too.
+// security group only lets prod in on 5432, so nonprod and on-prem are
+// blocked, and the data ACL only lets replies go back to prod.
 func (b *builder) workloads() {
 	e := b.e
 	inst := func(acct, id, name, vpc, subnet, ip, state string, sgs ...string) {
