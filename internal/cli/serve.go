@@ -60,6 +60,10 @@ func (s source) Estate(id string) (*model.Estate, string, error) {
 	if st, err := auth.LoadState(s.paths); err == nil {
 		model.AssignStages(&out, runscan.Stages(st, auth.LoadWayfinder()))
 	}
+	// A client file's allowlist limits every screen, including scans taken before it was added.
+	if h := auth.LoadWayfinder(); h != nil && len(h.Allowed) > 0 {
+		return model.Filter{Accounts: h.Allowed}.Apply(&out), id, nil
+	}
 	return &out, id, nil
 }
 

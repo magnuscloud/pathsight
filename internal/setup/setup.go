@@ -117,6 +117,11 @@ type Status struct {
 	Accounts []AccountView   `json:"accounts"`
 	Selected int             `json:"selected"`
 	Scan     scanJob         `json:"scan"`
+	// Allowlist is set when a client file names the accounts to use; only those are listed.
+	Allowlist bool `json:"allowlist,omitempty"`
+	// Regions are the regions a scan reads, and where they come from.
+	Regions     []string `json:"regions"`
+	RegionsFrom string   `json:"regionsFrom"` // "client file", "saved choice" or "all enabled regions"
 }
 
 // Prefix is where the setup API is mounted.
@@ -166,7 +171,13 @@ func (m *Manager) statusOf(st *auth.State) Status {
 	for _, c := range (collect.FileCache{Dir: m.Paths.Cache}).Entries() {
 		cached[c.ID] = c
 	}
+	hints := auth.LoadWayfinder()
+	out.Allowlist = hints != nil && len(hints.Allowed) > 0
+	out.Regions, out.RegionsFrom = effectiveRegions(st, hints)
 	for _, a := range st.Accounts {
+		if !hints.Allows(a.ID) {
+			continue // not on the client file's allowlist: not offered at all
+		}
 		v := AccountView{ID: a.ID, Name: a.Name, Email: a.Email, Roles: a.Roles, Role: a.Role, Selected: !a.Skip && a.Role != "", Auth: a.Auth,
 			ReadOnly: auth.LooksReadOnly(a.Role)}
 		for _, r := range a.Roles {
@@ -284,8 +295,18 @@ func (m *Manager) loadAccounts(ctx context.Context, c auth.SSOConfig, token stri
 			a.Role = r
 		} else if ro := firstReadOnly(a.Roles); ro != "" {
 			a.Role = ro
+		} else if hints.Allows(a.ID) && len(a.Roles) > 0 {
+			// On the client file's allowlist the person already chose it: take its first role,
+			// and the page will still say when that role may allow changes.
+			a.Role = a.Roles[0]
 		}
-		a.Skip = !auth.LooksReadOnly(a.Role)
+		// With an allowlist, exactly the listed accounts are selected. Without one,
+		// only accounts with a read-only role are selected.
+		if hints != nil && len(hints.Allowed) > 0 {
+			a.Skip = !hints.Allows(a.ID)
+		} else {
+			a.Skip = !auth.LooksReadOnly(a.Role)
+		}
 	}
 	st.SSO = c
 	st.Accounts = merged
@@ -352,6 +373,10 @@ func (m *Manager) saveAccounts(w http.ResponseWriter, r *http.Request) {
 		a := st.Account(in.ID)
 		if a == nil {
 			writeErr(w, http.StatusBadRequest, errors.New("unknown account "+in.ID))
+			return
+		}
+		if in.Selected && !auth.LoadWayfinderOrNil().Allows(in.ID) {
+			writeErr(w, http.StatusBadRequest, errors.New("account "+in.ID+" is not on the allowlist in the client file"))
 			return
 		}
 		if in.Role != "" {
@@ -526,4 +551,16 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+// effectiveRegions is the list a scan will read: the client file's regions,
+// then the regions chosen and saved in the UI, else every enabled region.
+func effectiveRegions(st *auth.State, hints *auth.WayfinderHints) ([]string, string) {
+	if hints != nil && len(hints.Regions) > 0 {
+		return hints.Regions, "client file"
+	}
+	if len(st.Regions) > 0 {
+		return st.Regions, "saved choice"
+	}
+	return []string{}, "all enabled regions"
 }

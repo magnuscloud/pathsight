@@ -45,8 +45,11 @@ type wfClient struct {
 	} `json:"auth"`
 	Accounts  []WFAccount `json:"accounts"`
 	PathSight struct {
-		Regions []string     `json:"regions"`
-		OnPrem  []OnPremSite `json:"onprem"`
+		Regions []string `json:"regions"`
+		// Accounts, when set, is the allowlist: only these account IDs are offered,
+		// pre-ticked, scanned and shown. Empty means every account the role can reach.
+		Accounts []string     `json:"accounts"`
+		OnPrem   []OnPremSite `json:"onprem"`
 	} `json:"pathsight"`
 }
 
@@ -58,6 +61,21 @@ type WayfinderHints struct {
 	Accounts map[string]WFAccount // by account ID
 	Regions  []string
 	OnPrem   []OnPremSite
+	// Allowed is the account allowlist from the client files (empty: no limit).
+	Allowed []string
+}
+
+// Allows reports whether PathSight may use the account: always true without an allowlist.
+func (h *WayfinderHints) Allows(accountID string) bool {
+	if h == nil || len(h.Allowed) == 0 {
+		return true
+	}
+	for _, id := range h.Allowed {
+		if id == accountID {
+			return true
+		}
+	}
+	return false
 }
 
 // WayfinderDirs are the places Wayfinder keeps client files.
@@ -119,6 +137,11 @@ func (h *WayfinderHints) add(c wfClient, file string) {
 	}
 	h.Regions = append(h.Regions, c.PathSight.Regions...)
 	h.OnPrem = append(h.OnPrem, c.PathSight.OnPrem...)
+	for _, id := range c.PathSight.Accounts {
+		if id = strings.TrimSpace(id); id != "" && !containsStr(h.Allowed, id) {
+			h.Allowed = append(h.Allowed, id)
+		}
+	}
 }
 
 // RoleFor is the role Wayfinder signs in to the account with.
@@ -128,3 +151,15 @@ func (h *WayfinderHints) RoleFor(accountID string) string {
 	}
 	return h.Accounts[accountID].Role
 }
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadWayfinderOrNil is LoadWayfinder for callers that only need Allows; it is nil when there are no client files.
+func LoadWayfinderOrNil() *WayfinderHints { return LoadWayfinder() }

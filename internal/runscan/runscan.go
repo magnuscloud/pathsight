@@ -37,15 +37,15 @@ type Options struct {
 // Run scans every account that is not skipped and saves the snapshot.
 func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o Options) (string, *model.Estate, error) {
 	var chosen []auth.Account
+	hints := auth.LoadWayfinder()
 	for _, acc := range st.Accounts {
-		if !acc.Skip && acc.Role != "" {
+		if !acc.Skip && acc.Role != "" && hints.Allows(acc.ID) {
 			chosen = append(chosen, acc)
 		}
 	}
 	if len(chosen) == 0 {
 		return "", nil, errors.New("no accounts selected: sign in, then choose at least one account and a role")
 	}
-	hints := auth.LoadWayfinder()
 	regions := o.Regions
 	if len(regions) == 0 {
 		regions = st.Regions

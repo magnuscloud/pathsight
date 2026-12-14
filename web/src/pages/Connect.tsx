@@ -166,6 +166,10 @@ export default function Connect() {
         <>
           <h2>2. Choose accounts and roles</h2>
           <p className="muted">
+            Regions: {st.regions.length > 0 ? st.regions.join(", ") : "every enabled region"} <span>({st.regionsFrom})</span>.{" "}
+            {st.allowlist && "Only the accounts named in your client file are shown."}
+          </p>
+          <p className="muted">
             {plural(st.accounts.length, "account")} found. Roles are the permission sets you can use in each account. Accounts with a read-only role
             are ticked for you; others are left out until you choose.
           </p>

@@ -156,6 +156,9 @@ export interface SetupStatus {
   accounts: SetupAccount[];
   selected: number;
   scan: ScanJob;
+  allowlist?: boolean;
+  regions: string[];
+  regionsFrom: string;
 }
 
 export interface AzureChoice {

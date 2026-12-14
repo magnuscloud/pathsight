@@ -40,6 +40,7 @@ pathsight serve                     # the local UI on http://127.0.0.1:9200
         cidrs: [10.0.0.0/16]
         dns_servers: [10.0.0.53]
         dns_domains: [corp.example.com]
+    accounts: ["222222222222", "333333333333"]   # allowlist: only these accounts are offered, scanned and shown
   accounts:
     - { name: net-hub, id: "111111111111", role: ReadOnly, pathsight_role: hub }
   ```

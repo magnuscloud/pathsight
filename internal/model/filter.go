@@ -10,6 +10,9 @@ import (
 type Filter struct {
 	Regions []string
 	Stages  []string // prod, uat, ... or "unknown" for accounts with no stage
+	// Accounts, when set, is an allowlist of account IDs. Unlike the other
+	// filters it is strict: an account not on it is removed, even shared or failed ones.
+	Accounts []string
 }
 
 // ParseList splits "a,b,c" into a list, dropping blanks.
@@ -40,14 +43,18 @@ func in(list []string, s string) bool {
 // read are never hidden by a filter either: a problem must not disappear
 // because it was filtered out.
 func (f Filter) Apply(e *Estate) *Estate {
-	if len(f.Regions) == 0 && len(f.Stages) == 0 {
+	if len(f.Regions) == 0 && len(f.Stages) == 0 && len(f.Accounts) == 0 {
 		return e
 	}
 	out := *e // shallow: every slice below is replaced, never modified in place
 	keepAcct := map[string]bool{}
 	var accounts []Account
 	for _, a := range e.Accounts {
-		keep := true
+		keep := len(f.Accounts) == 0 || in(f.Accounts, a.ID)
+		if !keep {
+			keepAcct[a.ID] = false
+			continue
+		}
 		if len(f.Stages) > 0 && !a.IsInfra() && a.Scanned {
 			s := a.Stage
 			if s == "" {
@@ -74,6 +81,9 @@ func (f Filter) Apply(e *Estate) *Estate {
 		if r.Region != "" && len(f.Regions) > 0 && !in(f.Regions, r.Region) {
 			return false
 		}
+		if r.Account != "" && len(f.Accounts) > 0 && !in(f.Accounts, r.Account) {
+			return false
+		}
 		k, known := keepAcct[r.Account]
 		return !known || k
 	}
@@ -98,6 +108,9 @@ func (f Filter) Apply(e *Estate) *Estate {
 	out.Skipped = nil
 	for _, s := range e.Skipped {
 		if k, known := keepAcct[s.Account]; known && !k {
+			continue
+		}
+		if s.Account != "" && len(f.Accounts) > 0 && !in(f.Accounts, s.Account) {
 			continue
 		}
 		if s.Region != "" && len(f.Regions) > 0 && !in(f.Regions, s.Region) {
