@@ -4,6 +4,7 @@ import { presetFromQuery, presetLink } from "../lib/paths";
 import { mapQuery } from "../lib/topology";
 import type { Estate, PathChoices, Summary, TopoMap } from "../lib/types";
 import { useApi } from "../lib/useApi";
+import { fixGraph } from "../lib/normalize";
 import { fixEstate, fixSummary } from "../lib/normalize";
 import { usePaged } from "../components/Paged";
 import { useRedact } from "../lib/redact";
@@ -21,7 +22,7 @@ export default function Topology() {
   const [query, setQuery] = useSearchParams();
   const flow = presetFromQuery(query);
   const flowQuery = flow ? mapQuery({ ...flow, label: query.get("label") ?? "" }) : "";
-  const graph = useApi<TopoMap>(url("/api/v1/topology/graph" + (flowQuery ? `?${flowQuery}` : "")));
+  const graph = useApi<TopoMap>(url("/api/v1/topology/graph" + (flowQuery ? `?${flowQuery}` : "")), fixGraph);
   const choices = useApi<PathChoices>(url("/api/v1/paths/options"));
 
   if (summary.loading || estate.loading) return <p className="muted">Loading…</p>;

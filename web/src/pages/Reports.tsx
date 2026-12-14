@@ -7,6 +7,7 @@ import { useRedact } from "../lib/redact";
 import { cloudName, currentScans, reportFileName, tierLabel } from "../lib/report";
 import type { Finding, ResilienceReport, SavedScan, ScanDiff, Severity, TopoMap } from "../lib/types";
 import { useApi } from "../lib/useApi";
+import { fixGraph } from "../lib/normalize";
 
 const sevLabel: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low", unknown: "Unknown" };
 
@@ -31,7 +32,7 @@ function FindingLine({ f }: { f: Finding }) {
 export default function Reports() {
   const { url, redact, setRedact } = useRedact();
   const report = useApi<ResilienceReport>(url("/api/v1/report"));
-  const graph = useApi<TopoMap>(url("/api/v1/topology/graph"));
+  const graph = useApi<TopoMap>(url("/api/v1/topology/graph"), fixGraph);
   const scans = useApi<SavedScan[]>("/api/v1/scans");
   const [base, setBase] = useState<string>();
   const diff = useApi<ScanDiff>(base ? url(`/api/v1/report/compare?base=${encodeURIComponent(base)}`) : "");

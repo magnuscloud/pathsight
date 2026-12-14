@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { edgePath, fit, layout, neighbours, onRoute, NODE_H } from "../lib/topology";
+import { fixGraph } from "../lib/normalize";
 import type { TopoMap } from "../lib/types";
 
 const providerTag = (p?: string) => (p === "azure" ? "Azure" : p === "aws" ? "AWS" : "");
@@ -7,16 +8,19 @@ const tone: Record<string, string> = { warn: "tone-warn", down: "tone-bad", unkn
 const statusWord: Record<string, string> = { ok: "", warn: "partly down", down: "down", unknown: "unknown" };
 
 /** The hub-and-spoke map: click a box or a line for its details. */
-export default function TopologyMap({ map }: { map: TopoMap }) {
+export default function TopologyMap({ map: raw }: { map: TopoMap }) {
+  const map = fixGraph(raw); // lists the server left null become empty
   const [picked, setPicked] = useState<{ kind: "node" | "edge"; id: string }>();
   const l = layout(map);
-  const byId = new Map(map.nodes.map((n) => [n.id, n]));
+  const nodes = map.nodes ?? [];
+  const allEdges = map.edges ?? [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   const overlay = !!map.overlay;
   const node = picked?.kind === "node" ? byId.get(picked.id) : undefined;
-  const edge = picked?.kind === "edge" ? map.edges.find((e) => e.id === picked.id) : undefined;
+  const edge = picked?.kind === "edge" ? allEdges.find((e) => e.id === picked.id) : undefined;
 
   // Lines on the traced flow are drawn last, over the others.
-  const edges = [...map.edges].sort((a, b) => (onRoute(map, a.id, "edges") ? 1 : 0) - (onRoute(map, b.id, "edges") ? 1 : 0));
+  const edges = [...allEdges].sort((a, b) => (onRoute(map, a.id, "edges") ? 1 : 0) - (onRoute(map, b.id, "edges") ? 1 : 0));
 
   return (
     <div className="topo">
@@ -62,7 +66,7 @@ export default function TopologyMap({ map }: { map: TopoMap }) {
               </g>
             );
           })}
-          {map.nodes.map((n) => {
+          {nodes.map((n) => {
             const b = l.boxes[n.id];
             const route = onRoute(map, n.id, "nodes");
             const sel = picked?.kind === "node" && picked.id === n.id;

@@ -1,4 +1,4 @@
-import type { Diagnostics, Estate, SetupStatus, Summary } from "./types";
+import type { Diagnostics, Estate, SetupStatus, Summary, TopoMap, TopoRoute } from "./types";
 
 // The API sends an empty list as null in some cases (for example a summary
 // with no on-prem sites). Each page then calls .length or .map on null and the
@@ -21,4 +21,19 @@ export function fixDiagnostics(d: Diagnostics): Diagnostics {
 
 export function fixSetup(s: SetupStatus): SetupStatus {
   return { ...s, accounts: list(s.accounts).map((a) => ({ ...a, roles: list(a.roles) })) };
+}
+
+// The map has no edges (or no nodes) when a scan finds little to draw, and the
+// server sends those as null.
+const route = (r?: TopoRoute | null): TopoRoute => ({ verdict: r?.verdict ?? "", nodes: r?.nodes ?? [], edges: r?.edges ?? [] });
+
+export function fixGraph(g: TopoMap): TopoMap {
+  return {
+    ...g,
+    columns: list(g.columns),
+    counts: g.counts ?? { accounts: 0, scanned: 0, networks: 0, hubs: 0, firewalls: 0, links: 0, down: 0, unknown: 0 },
+    nodes: list(g.nodes),
+    edges: list(g.edges),
+    overlay: g.overlay ? { ...g.overlay, forward: route(g.overlay.forward), return: route(g.overlay.return) } : g.overlay,
+  };
 }
