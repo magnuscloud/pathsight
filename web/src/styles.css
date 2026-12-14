@@ -165,3 +165,7 @@ table.hops tr.bad td { color:var(--bad); }
   .report-doc .topo-wrap { overflow:visible; border:none; }
   .report-doc .finding { break-inside:avoid; }
 }
+.regions .region-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:6px 14px; margin:8px 0; }
+.regions .region-grid label { display:grid; grid-template-columns:auto 1fr; column-gap:6px; align-items:center; }
+.regions .region-grid label .small { grid-column:2; }
+.regions label { cursor:pointer; }

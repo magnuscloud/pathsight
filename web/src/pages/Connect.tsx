@@ -7,11 +7,14 @@ import DemoAccounts from "../components/DemoAccounts";
 import { useFilters } from "../lib/filters";
 import { fixSetup } from "../lib/normalize";
 import FilterBar from "../components/FilterBar";
+import RegionPicker from "../components/RegionPicker";
+import { fixRegions, type RegionsView } from "../lib/regions";
 import type { Info, SetupAccount, SetupStatus } from "../lib/types";
 
 const SETUP = "/api/v1/setup/";
 
 function ScanStatus({ a, roleChanged }: { a: SetupAccount; roleChanged: boolean }) {
+  const regionsChanged = !!a.cache?.regionsChanged && !roleChanged;
   const c = a.cache;
   if (!c) return <span className="muted">not scanned yet</span>;
   const label = { ok: "OK", partial: "PARTIAL", failed: "FAILED" }[c.status];
@@ -21,6 +24,7 @@ function ScanStatus({ a, roleChanged }: { a: SetupAccount; roleChanged: boolean 
       {c.skips > 0 && <div className="muted">{plural(c.skips, "call")} not read</div>}
       {c.error && c.status !== "ok" && <div className="errline" title={c.error}>{c.error}</div>}
       {roleChanged && <div className="muted">role changed: will be scanned again</div>}
+      {regionsChanged && <div className="muted">regions changed: will be scanned again</div>}
     </div>
   );
 }
@@ -38,6 +42,9 @@ export default function Connect() {
   const [draft, setDraft] = useState<Record<string, { role: string; selected: boolean }>>({});
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const [regions, setRegions] = useState<RegionsView>();
+  const [regionsOpen, setRegionsOpen] = useState(false);
+  const [regionsNote, setRegionsNote] = useState<string>();
 
   const apply = useCallback((raw: SetupStatus) => {
     const s = fixSetup(raw);
@@ -121,6 +128,26 @@ export default function Connect() {
       apply(await post<SetupStatus>(SETUP + "scan", body));
     });
   const risky = chosen.filter((a) => !looksReadOnly(draft[a.id].role));
+  const openRegions = () =>
+    run(async () => {
+      setRegionsNote(undefined);
+      setRegions(fixRegions(await get<RegionsView>(SETUP + "regions")));
+      setRegionsOpen(true);
+    });
+  const saveRegions = (list: string[]) =>
+    run(async () => {
+      const s = fixSetup(await post<SetupStatus>(SETUP + "regions", { regions: list }));
+      apply(s);
+      setRegionsOpen(false);
+      const again = s.accounts.filter((a) => a.selected && a.cache?.regionsChanged).length;
+      setRegionsNote(
+        s.regionsFrom === "client file"
+          ? "Saved, but your client file's regions still win."
+          : again > 0
+            ? `Saved. ${plural(again, "account")} will be scanned again with these regions.`
+            : "Saved.",
+      );
+    });
 
   return (
     <section>
@@ -165,10 +192,16 @@ export default function Connect() {
       {st.accounts.length > 0 && (
         <>
           <h2>2. Choose accounts and roles</h2>
-          <p className="muted">
-            Regions: {st.regions.length > 0 ? st.regions.join(", ") : "every enabled region"} <span>({st.regionsFrom})</span>.{" "}
-            {st.allowlist && "Only the accounts named in your client file are shown."}
+          <h3>Regions</h3>
+          <p className="row">
+            <span>
+              Scans read {st.regions.length > 0 ? st.regions.join(", ") : "every enabled region"} <span className="muted">({st.regionsFrom})</span>.
+            </span>
+            {!regionsOpen && <button disabled={busy || st.scan.running} onClick={openRegions}>Change regions</button>}
           </p>
+          {regionsNote && !regionsOpen && <p className="muted">{regionsNote}</p>}
+          {regionsOpen && regions && <RegionPicker view={regions} busy={busy} onSave={saveRegions} onCancel={() => setRegionsOpen(false)} />}
+          {st.allowlist && <p className="muted">Only the accounts named in your client file are shown.</p>}
           <p className="muted">
             {plural(st.accounts.length, "account")} found. Roles are the permission sets you can use in each account. Accounts with a read-only role
             are ticked for you; others are left out until you choose.

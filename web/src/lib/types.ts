@@ -135,6 +135,7 @@ export interface ScanCache {
   skips: number;
   error?: string;
   stale?: boolean;
+  regionsChanged?: boolean; // the regions to scan are not the ones it was read with
 }
 
 export interface ScanJob {

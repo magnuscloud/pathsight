@@ -57,6 +57,10 @@ func (c *CachedAccount) usable(a auth.Account, regions []string, now time.Time, 
 	return maxAge <= 0 || now.Sub(c.ScannedAt) <= maxAge
 }
 
+// SameRegions reports whether a cached entry was read with these regions,
+// so a scan would reuse it rather than read the account again.
+func SameRegions(cached, regions []string) bool { return sameSet(cached, regions) }
+
 func sameSet(a, b []string) bool {
 	x, y := slices.Clone(a), slices.Clone(b)
 	sort.Strings(x)

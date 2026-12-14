@@ -47,6 +47,8 @@ type Manager struct {
 	azScanC  context.CancelFunc
 	// AzureScan runs an Azure scan; default runscan.RunAzure.
 	AzureScan func(ctx context.Context, o runscan.Options) (string, error)
+	// ListRegions lists an account's enabled regions; default EC2 DescribeRegions.
+	ListRegions RegionLister
 }
 
 type loginJob struct {
@@ -105,6 +107,8 @@ type CacheView struct {
 	Error     string    `json:"error,omitempty"`
 	// Stale: the role or regions changed since, so the next scan reads it again.
 	Stale bool `json:"stale,omitempty"`
+	// RegionsChanged: the regions to scan are not the ones it was read with.
+	RegionsChanged bool `json:"regionsChanged,omitempty"`
 }
 
 // Status is everything the Connect AWS page needs.
@@ -138,6 +142,8 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"scan", m.startScan)
 	mux.HandleFunc("POST "+Prefix+"scan/cancel", m.cancelScan)
 	mux.HandleFunc("POST "+Prefix+"logout", m.logout)
+	mux.HandleFunc("GET "+Prefix+"regions", m.regions)
+	mux.HandleFunc("POST "+Prefix+"regions", m.saveRegions)
 	m.azureRoutes(mux)
 	return mux
 }
@@ -195,7 +201,9 @@ func (m *Manager) statusOf(st *auth.State) Status {
 				v.Stage = c.Stage
 			}
 			v.Regions = c.Seen
-			v.Cache = &CacheView{Status: c.Status, ScannedAt: c.ScannedAt, Skips: c.Skips, Error: c.Error, Stale: c.Role != a.Role}
+			regionsChanged := !collect.SameRegions(c.Regions, out.Regions)
+			v.Cache = &CacheView{Status: c.Status, ScannedAt: c.ScannedAt, Skips: c.Skips, Error: c.Error,
+				Stale: c.Role != a.Role || regionsChanged, RegionsChanged: regionsChanged}
 		}
 		if v.Selected {
 			out.Selected++
