@@ -166,3 +166,11 @@ func TestRegionAndStageFilters(t *testing.T) {
 		t.Errorf("filters: %d %s", f.Code, f.Body.String())
 	}
 }
+
+func TestEstateNeverSendsNullLists(t *testing.T) {
+	h := newTestServer(demoSource{&model.Estate{Name: "empty"}})
+	w := do(h, "GET", "/api/v1/estate", "localhost")
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"accounts":null`) || strings.Contains(w.Body.String(), `"regions":null`) {
+		t.Errorf("estate with no lists: %d %s", w.Code, w.Body.String())
+	}
+}

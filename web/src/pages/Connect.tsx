@@ -4,6 +4,7 @@ import { get, post } from "../lib/api";
 import { ago, looksReadOnly, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
 import { useFilters } from "../lib/filters";
+import { fixSetup } from "../lib/normalize";
 import FilterBar from "../components/FilterBar";
 import type { Info, SetupAccount, SetupStatus } from "../lib/types";
 
@@ -37,7 +38,8 @@ export default function Connect() {
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const apply = useCallback((s: SetupStatus) => {
+  const apply = useCallback((raw: SetupStatus) => {
+    const s = fixSetup(raw);
     setSt(s);
     setDraft((d) => {
       // Keep unsaved edits for accounts still listed; take the saved choice for the rest.

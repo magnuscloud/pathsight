@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { Info } from "./lib/types";
 import { useApi } from "./lib/useApi";
 import Topology from "./pages/Topology";
@@ -7,6 +7,7 @@ import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
 import ConnectAzure from "./pages/ConnectAzure";
 import { useRedact } from "./lib/redact";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const screens = [
   { path: "/connect", label: "Connect AWS" },
@@ -20,15 +21,15 @@ const screens = [
   { path: "/diagnostics", label: "Diagnostics" },
 ];
 
-// The landing page: Topology once there is a scan (or the demo), otherwise Connect AWS.
-function Home({ demo, ready }: { demo?: boolean; ready: boolean }) {
-  const scans = useApi<unknown[]>("/api/v1/scans");
-  if (!ready || scans.loading) return <p className="muted">Loading…</p>;
-  return <Navigate to={demo || (scans.data?.length ?? 0) > 0 ? "/topology" : "/connect"} replace />;
+// The landing page is Connect AWS: it shows the sign-in and what is scanned,
+// and it never depends on the estate, so it cannot be blanked by bad data.
+function Home() {
+  return <Navigate to="/connect" replace />;
 }
 
 export default function App() {
   const info = useApi<Info>("/api/v1/info");
+  const location = useLocation();
   const { redact, setRedact } = useRedact();
   const forced = info.data?.redact === true;
   return (
@@ -53,8 +54,9 @@ export default function App() {
         </div>
       </nav>
       <main>
+        <ErrorBoundary key={location.pathname}>
         <Routes>
-          <Route path="/" element={<Home demo={info.data?.demo} ready={info.data !== undefined} />} />
+          <Route path="/" element={<Home />} />
           <Route path="/connect" element={<Connect />} />
           <Route path="/connect-azure" element={<ConnectAzure />} />
           <Route path="/topology" element={<Topology />} />
@@ -62,8 +64,9 @@ export default function App() {
           {screens.slice(3, -1).map((s) => (
             <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
           ))}
-          <Route path="*" element={<Navigate to="/topology" replace />} />
+          <Route path="*" element={<Navigate to="/connect" replace />} />
         </Routes>
+        </ErrorBoundary>
       </main>
     </div>
   );

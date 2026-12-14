@@ -112,6 +112,17 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 			if s.Redact || r.URL.Query().Get("redact") == "1" {
 				e = redact.Estate(e)
 			}
+			// Lists go out as [] rather than null, so a page never has to guess.
+			if e.Accounts == nil || e.Regions == nil {
+				c := *e
+				if c.Accounts == nil {
+					c.Accounts = []model.Account{}
+				}
+				if c.Regions == nil {
+					c.Regions = []string{}
+				}
+				e = &c
+			}
 			w.Header().Set("X-Scan-Id", id)
 			writeJSON(w, http.StatusOK, view(e))
 		}

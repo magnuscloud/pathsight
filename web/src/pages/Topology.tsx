@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { ago, plural, roleLabel } from "../lib/format";
 import type { Estate, Summary } from "../lib/types";
 import { useApi } from "../lib/useApi";
+import { fixEstate, fixSummary } from "../lib/normalize";
+import { usePaged } from "../components/Paged";
 import { useRedact } from "../lib/redact";
 import FilterBar from "../components/FilterBar";
 
@@ -9,8 +11,10 @@ const rank = (s?: string) => (s === "failed" ? 0 : s === "partial" ? 1 : 2);
 
 export default function Topology() {
   const { url } = useRedact();
-  const summary = useApi<Summary>(url("/api/v1/summary"));
-  const estate = useApi<Estate>(url("/api/v1/estate"));
+  const summary = useApi<Summary>(url("/api/v1/summary"), fixSummary);
+  const estate = useApi<Estate>(url("/api/v1/estate"), fixEstate);
+  const accounts = usePaged(estate.data?.accounts ?? [], (a, q) => `${a.name} ${a.id} ${a.stage ?? ""}`.toLowerCase().includes(q));
+  const skipped = usePaged(estate.data?.skipped ?? [], (k, q) => `${k.account} ${k.service} ${k.call ?? ""} ${k.error}`.toLowerCase().includes(q));
 
   if (summary.loading || estate.loading) return <p className="muted">Loading…</p>;
   if (summary.error || !summary.data || !estate.data) {
@@ -32,7 +36,7 @@ export default function Topology() {
       <h1>Topology</h1>
       <FilterBar />
       <p className="muted">
-        {s.name} · scanned {new Date(s.scannedAt).toLocaleString()} · {s.regions.join(", ")}
+        {s.name} · scanned {new Date(s.scannedAt).toLocaleString()} · {s.regions.join(", ") || "no regions yet"}
       </p>
       <div className="cards">
         {cards.map(([k, label]) => (
@@ -56,7 +60,7 @@ export default function Topology() {
           <tr><th>Name</th><th>ID</th><th>Stage</th><th>Role</th><th>Scan result</th><th>Read</th></tr>
         </thead>
         <tbody>
-          {[...e.accounts].sort((x, y) => rank(x.status) - rank(y.status)).map((a) => (
+          {[...accounts.rows].sort((x, y) => rank(x.status) - rank(y.status)).map((a) => (
             <tr key={a.id}>
               <td>{a.name}</td>
               <td className="mono">{a.id}</td>
@@ -72,6 +76,7 @@ export default function Topology() {
           ))}
         </tbody>
       </table>
+      {accounts.controls("accounts")}
 
       {s.onPrem.length > 0 && (
         <>
@@ -87,17 +92,18 @@ export default function Topology() {
         </>
       )}
 
-      {e.skipped && e.skipped.length > 0 && (
+      {(e.skipped?.length ?? 0) > 0 && (
         <>
           <h2>Skipped</h2>
           <table>
             <thead><tr><th>Account</th><th>Service</th><th>Call</th><th>Reason</th></tr></thead>
             <tbody>
-              {e.skipped.map((k, i) => (
+              {skipped.rows.map((k, i) => (
                 <tr key={i}><td className="mono">{k.account}</td><td>{k.service}</td><td>{k.call}</td><td className="muted">{k.error}</td></tr>
               ))}
             </tbody>
           </table>
+          {skipped.controls("skipped calls")}
         </>
       )}
     </section>
