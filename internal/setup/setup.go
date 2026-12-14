@@ -43,6 +43,10 @@ type Manager struct {
 	scanC    context.CancelFunc // of the scan in progress
 	azLogin  azureLogin
 	azCancel context.CancelFunc
+	azScan   scanJob
+	azScanC  context.CancelFunc
+	// AzureScan runs an Azure scan; default runscan.RunAzure.
+	AzureScan func(ctx context.Context, o runscan.Options) (string, error)
 }
 
 type loginJob struct {

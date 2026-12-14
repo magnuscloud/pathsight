@@ -19,7 +19,7 @@ type Summary struct {
 // Summarize counts what a scan found.
 func Summarize(e *Estate) Summary {
 	c := map[string]int{
-		"accounts": len(e.Accounts), "vpcs": len(e.VPCs), "subnets": len(e.Subnets), "routeTables": len(e.RouteTables),
+		"accounts": len(e.Accounts), "vpcs": len(e.VPCs), "subnets": len(e.Subnets), "routeTables": len(e.RouteTables), "peerings": len(e.Peerings),
 		"transitGateways": len(e.TGWs), "tgwAttachments": len(e.TGWAttachments), "tgwRouteTables": len(e.TGWRouteTables),
 		"dxConnections": len(e.DXConnections), "vifs": len(e.VIFs), "dxGateways": len(e.DXGateways), "vpns": len(e.VPNs),
 		"firewalls": len(e.Firewalls), "natGateways": len(e.NATs), "loadBalancers": len(e.LoadBalancers),

@@ -29,6 +29,9 @@ type Options struct {
 	Force  bool
 	Only   []string
 	MaxAge time.Duration
+
+	// AzureRead replaces the real Azure reader in tests.
+	AzureRead func(ctx context.Context, s collect.AzureSubscription, frag *model.Estate) bool
 }
 
 // Run scans every account that is not skipped and saves the snapshot.

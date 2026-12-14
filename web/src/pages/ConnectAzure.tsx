@@ -1,11 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { get, post } from "../lib/api";
-import { plural } from "../lib/format";
+import { ago, needsScan, plural } from "../lib/format";
 import { useRedact } from "../lib/redact";
-import type { AzureStatus, Info } from "../lib/types";
+import DemoAccounts from "../components/DemoAccounts";
+import type { AzureStatus, Info, ScanCache } from "../lib/types";
 
 const API = "/api/v1/setup/azure/";
 const STAGES = ["prod", "uat", "test", "dev", "nonprod", "sandbox", "shared"];
+
+function LastScan({ c }: { c?: ScanCache }) {
+  if (!c) return <span className="muted">not scanned yet</span>;
+  const label = { ok: "OK", partial: "PARTIAL", failed: "FAILED" }[c.status];
+  return (
+    <div>
+      <span className={`status ${c.status}`}>{label}</span> <span className="muted">{ago(c.scannedAt)}</span>
+      {c.skips > 0 && <div className="muted">{plural(c.skips, "call")} not read</div>}
+      {c.error && c.status !== "ok" && <div className="errline" title={c.error}>{c.error}</div>}
+    </div>
+  );
+}
 
 // Sign in to Azure (device code, or borrow an existing `az login`), then pick
 // the subscriptions to scan. PathSight only reads.
@@ -22,7 +36,8 @@ export default function ConnectAzure() {
     get<Info>("/api/v1/info").then(setInfo).catch(() => {});
     load();
   }, [load]);
-  const waiting = st?.login.active;
+  // Poll while a sign-in waits for approval or a scan runs.
+  const waiting = st?.login.active || st?.scan?.running;
   useEffect(() => {
     if (!waiting) return;
     const t = setInterval(load, 2000);
@@ -46,6 +61,7 @@ export default function ConnectAzure() {
       <section>
         <h1>Connect Azure</h1>
         <p className="notice">This is a demo estate, so sign-in is switched off. Start PathSight without <code>--demo</code> to connect your own Azure subscriptions.</p>
+        <DemoAccounts cloud="azure" />
       </section>
     );
   }
@@ -54,6 +70,11 @@ export default function ConnectAzure() {
   const mask = (i: number, name: string, id: string) => (redact ? { name: `Subscription ${i + 1}`, id: `SUB-${String(i + 1).padStart(2, "0")}` } : { name, id });
   const save = (id: string, selected: boolean, stage?: string) =>
     run(() => post<AzureStatus>(API + "subscriptions", { subscriptions: [{ id, selected, ...(stage !== undefined ? { stage } : {}) }] }));
+  const scan = (body: object) => run(() => post<AzureStatus>(API + "scan", body));
+  const cache = st.cache ?? {};
+  const chosen = st.subscriptions.filter((s) => s.selected);
+  const toScan = chosen.filter((s) => needsScan(cache[s.id]));
+  const scanning = !!st.scan?.running;
 
   return (
     <section>
@@ -92,7 +113,7 @@ export default function ConnectAzure() {
           <h2>2. Choose subscriptions</h2>
           <p className="muted">{plural(st.subscriptions.length, "subscription")} found, {st.selected} chosen. Read-only ones are ticked for you.</p>
           <table>
-            <thead><tr><th></th><th>Subscription</th><th>Your access</th><th>Stage</th></tr></thead>
+            <thead><tr><th></th><th>Subscription</th><th>Your access</th><th>Stage</th><th>Last scan</th><th></th></tr></thead>
             <tbody>
               {st.subscriptions.map((s, i) => {
                 const m = mask(i, s.name, s.id);
@@ -111,13 +132,38 @@ export default function ConnectAzure() {
                         {STAGES.map((x) => <option key={x} value={x}>{x}</option>)}
                       </select>
                     </td>
+                    <td><LastScan c={cache[s.id]} /></td>
+                    <td>{cache[s.id] && s.selected && <button disabled={busy || scanning} onClick={() => scan({ only: [s.id] })}>Rescan</button>}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className="notice">Scanning Azure subscriptions arrives in the next milestone (virtual networks, peering, route tables and Azure Firewall). Your choices are saved now.</p>
+
+          <h2>3. Scan</h2>
+          <p className="muted">
+            Reads virtual networks, subnets, peerings, route tables and Azure Firewalls (only the names of their rule collection groups) with GET calls.
+            Subscriptions that were read completely are kept and not scanned again; use Rescan to read one again.
+          </p>
+          <p className="row">
+            <button className="primary" disabled={busy || toScan.length === 0 || scanning} onClick={() => scan({})}>
+              {toScan.length === 0 ? "Nothing new to scan" : `Scan ${plural(toScan.length, "subscription")}`}
+              {chosen.length > toScan.length && ` (${chosen.length - toScan.length} already done)`}
+            </button>
+            <button disabled={busy || chosen.length === 0 || scanning} onClick={() => scan({ force: true })}>Rescan all {chosen.length} selected</button>
+          </p>
         </>
+      )}
+      {scanning && (
+        <div className="notice">
+          <p className="big">Scanning… {st.scan.done} of {st.scan.total || chosen.length} subscriptions done{st.scan.cached > 0 && ` (${st.scan.cached} reused from the last scan)`}</p>
+          <progress value={st.scan.done} max={st.scan.total || chosen.length || 1} />{" "}
+          <button onClick={() => run(() => post<AzureStatus>(API + "scan/cancel"))}>Cancel</button>
+        </div>
+      )}
+      {!scanning && st.scan?.error && <p className="notice warn">Scan failed: {st.scan.error}</p>}
+      {!scanning && st.scan?.scanId && !st.scan.error && (
+        <p className="notice">Scan finished. <Link to="/topology">Open the topology</Link> or check <Link to="/diagnostics">Diagnostics</Link> for anything that could not be read.</p>
       )}
     </section>
   );

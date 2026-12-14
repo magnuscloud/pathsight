@@ -2,7 +2,11 @@ import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom"
 import type { Info } from "./lib/types";
 import { useApi } from "./lib/useApi";
 import Topology from "./pages/Topology";
-import Planned from "./pages/Planned";
+import Hybrid from "./pages/Hybrid";
+import DNSExplorer from "./pages/DNSExplorer";
+import PathAnalyzer from "./pages/PathAnalyzer";
+import Findings from "./pages/Findings";
+import Reports from "./pages/Reports";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
 import ConnectAzure from "./pages/ConnectAzure";
@@ -13,16 +17,16 @@ const screens = [
   { path: "/connect", label: "Connect AWS" },
   { path: "/connect-azure", label: "Connect Azure" },
   { path: "/topology", label: "Topology" },
-  { path: "/path-analyzer", label: "Path Analyzer", blurb: "Pick a source and destination and see the forward and return path hop by hop, with the route that decided each hop, the firewall on the way, an asymmetry flag and a verdict. Every path is labelled “calculated”." },
-  { path: "/dns", label: "DNS Explorer", blurb: "Resolve a name from a chosen VPC: which Resolver rule or hosted zone decides, and which network path the query takes." },
-  { path: "/hybrid", label: "Hybrid Connectivity", blurb: "Direct Connect links, virtual interfaces and BGP status, DX gateways with allowed prefixes, VPN tunnels and on-prem sites." },
-  { path: "/findings", label: "Findings", blurb: "Broken, asymmetric or single-path flows and DNS gaps, each with resource, severity, evidence, impact and a suggested fix." },
-  { path: "/reports", label: "Reports", blurb: "Markdown and PDF report with diagrams, plus saved scans to compare." },
+  { path: "/path-analyzer", label: "Path Analyzer" },
+  { path: "/dns", label: "DNS Explorer" },
+  { path: "/hybrid", label: "Hybrid Connectivity" },
+  { path: "/findings", label: "Findings" },
+  { path: "/reports", label: "Reports" },
   { path: "/diagnostics", label: "Diagnostics" },
 ];
 
 // The landing page is Connect AWS: it shows the sign-in and what is scanned,
-// and it never depends on the estate, so it cannot be blanked by bad data.
+// and it never depends on the estate, so bad data cannot blank it.
 function Home() {
   return <Navigate to="/connect" replace />;
 }
@@ -61,9 +65,11 @@ export default function App() {
           <Route path="/connect-azure" element={<ConnectAzure />} />
           <Route path="/topology" element={<Topology />} />
           <Route path="/diagnostics" element={<Diagnostics />} />
-          {screens.slice(3, -1).map((s) => (
-            <Route key={s.path} path={s.path} element={<Planned title={s.label} blurb={s.blurb!} />} />
-          ))}
+          <Route path="/hybrid" element={<Hybrid />} />
+          <Route path="/dns" element={<DNSExplorer />} />
+          <Route path="/path-analyzer" element={<PathAnalyzer />} />
+          <Route path="/findings" element={<Findings />} />
+          <Route path="/reports" element={<Reports />} />
           <Route path="*" element={<Navigate to="/connect" replace />} />
         </Routes>
         </ErrorBoundary>

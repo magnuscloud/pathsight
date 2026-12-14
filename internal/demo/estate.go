@@ -70,7 +70,10 @@ func subnetCIDR(vpc string, i int) string {
 }
 
 // Estate returns the demo estate.
-func Estate() *model.Estate {
+func Estate() *model.Estate { return estate(nil) }
+
+// estate builds the demo estate; extra, when set, changes it before Finalize.
+func estate(extra func(*model.Estate)) *model.Estate {
 	e := model.NewEstate("Contoso (demo)")
 	e.Demo, e.Client = true, "contoso-demo"
 	e.ScannedAt = time.Now().UTC()
@@ -111,6 +114,9 @@ func Estate() *model.Estate {
 	b.hybrid()
 	b.edge()
 	b.dns()
+	if extra != nil {
+		extra(e)
+	}
 
 	collect.Finalize(e, nil)
 	return e

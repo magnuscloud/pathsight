@@ -8,6 +8,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -16,10 +17,16 @@ import (
 	"strings"
 
 	"github.com/magnuscloud/pathsight/internal/diag"
+	"github.com/magnuscloud/pathsight/internal/findings"
+	"github.com/magnuscloud/pathsight/internal/hybrid"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
+	"github.com/magnuscloud/pathsight/internal/report"
+	"github.com/magnuscloud/pathsight/internal/resolve"
 	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/topology"
+	"github.com/magnuscloud/pathsight/internal/trace"
 	"github.com/magnuscloud/pathsight/internal/version"
 )
 
@@ -62,6 +69,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/filters", s.estate(func(e *model.Estate) any { return model.FacetsOf(e) }))
 	mux.HandleFunc("GET /api/v1/summary", s.estate(func(e *model.Estate) any { return model.Summarize(e) }))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.estate(func(e *model.Estate) any { return diag.Build(e) }))
+	mux.HandleFunc("GET /api/v1/dns/sources", s.estate(func(e *model.Estate) any { return resolve.Options(e) }))
+	mux.HandleFunc("GET /api/v1/dns/resolve", s.estateQuery(func(e *model.Estate, q url.Values) (any, error) {
+		return resolve.Resolve(e, q.Get("vpc"), q.Get("name"), q.Get("type"))
+	}))
+	mux.HandleFunc("GET /api/v1/paths/options", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return trace.Options(e), nil }))
+	mux.HandleFunc("GET /api/v1/paths/trace", s.computed(func(e *model.Estate, q url.Values) (any, error) { return traceQuery(e, q) }))
+	mux.HandleFunc("GET /api/v1/topology/graph", s.computed(func(e *model.Estate, q url.Values) (any, error) {
+		g := topology.Build(e)
+		if q.Get("from") == "" && q.Get("fromVpc") == "" && q.Get("fromSite") == "" {
+			return topology.Map{Graph: g}, nil
+		}
+		r, err := traceQuery(e, q)
+		if err != nil {
+			return nil, err
+		}
+		return topology.Place(g, q.Get("label"), r), nil
+	}))
+	mux.HandleFunc("GET /api/v1/report", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return report.Build(e), nil }))
+	mux.HandleFunc("GET /api/v1/report/compare", s.compare)
+	mux.HandleFunc("GET /api/v1/findings", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return findings.Build(e), nil }))
+	mux.HandleFunc("GET /api/v1/hybrid", s.estate(func(e *model.Estate) any { return hybrid.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
 	if s.Setup != nil {
 		mux.Handle(setup.Prefix, s.guardSetup(s.Setup))
@@ -94,6 +122,12 @@ func (s *Server) scans(w http.ResponseWriter, _ *http.Request) {
 
 // estate serves a view of the estate chosen by ?scan=<id>.
 func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
+	return s.estateQuery(func(e *model.Estate, _ url.Values) (any, error) { return view(e), nil })
+}
+
+// estateQuery is estate for views that take query parameters and can refuse
+// them (answered with 400).
+func (s *Server) estateQuery(view func(*model.Estate, url.Values) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		e, id, err := s.src.Estate(r.URL.Query().Get("scan"))
 		switch {
@@ -124,8 +158,57 @@ func (s *Server) estate(view func(*model.Estate) any) http.HandlerFunc {
 				e = &c
 			}
 			w.Header().Set("X-Scan-Id", id)
-			writeJSON(w, http.StatusOK, view(e))
+			out, err := view(e, r.URL.Query())
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, out)
 		}
+	}
+}
+
+// computed is estateQuery for views that need real addresses (path tracing
+// and the findings built on it). With redaction on, the view is calculated on
+// the real estate and redacted on the way out, and the placeholders the UI
+// sends back in the query are turned into real values first.
+func (s *Server) computed(view func(*model.Estate, url.Values) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		e, id, err := s.src.Estate(q.Get("scan"))
+		switch {
+		case errors.Is(err, snapshot.ErrNotFound):
+			writeError(w, http.StatusNotFound, errors.New("no scan yet: run `pathsight scan`, or start with `pathsight demo`"))
+			return
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		e = model.Filter{Regions: model.ParseList(q.Get("region")), Stages: model.ParseList(q.Get("stage"))}.Apply(e)
+		w.Header().Set("X-Scan-Id", id)
+		if !s.Redact && q.Get("redact") != "1" {
+			out, err := view(e, q)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		x := redact.For(e)
+		real := url.Values{}
+		for k, vs := range q {
+			for _, v := range vs {
+				real.Add(k, x.Reveal(v))
+			}
+		}
+		out, err := view(e, real)
+		if err != nil {
+			// The error may quote what was sent; redact it like the view.
+			writeError(w, http.StatusBadRequest, errors.New(fmt.Sprint(x.View(err.Error()))))
+			return
+		}
+		writeJSON(w, http.StatusOK, x.View(out))
 	}
 }
 
@@ -253,4 +336,62 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+// traceQuery calculates the flow named by the from/to query parameters.
+func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
+	from, err := trace.ParseEndpoint(e, q.Get("from"), q.Get("fromVpc"), q.Get("fromSite"))
+	if err != nil {
+		return trace.Result{}, fmt.Errorf("source: %w", err)
+	}
+	to, err := trace.ParseEndpoint(e, q.Get("to"), q.Get("toVpc"), q.Get("toSite"))
+	if err != nil {
+		return trace.Result{}, fmt.Errorf("destination: %w", err)
+	}
+	return trace.Trace(e, from, to), nil
+}
+
+// compare answers what changed between an earlier saved scan (?base=<id>) and
+// the current one (?scan=<id>, or the default). With redaction on, both scans
+// are compared as they are and the answer is redacted on the way out, with
+// placeholders drawn from both scans.
+func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	base := q.Get("base")
+	if base == "" {
+		writeError(w, http.StatusBadRequest, errors.New("base: name an earlier scan to compare with"))
+		return
+	}
+	filter := model.Filter{Regions: model.ParseList(q.Get("region")), Stages: model.ParseList(q.Get("stage"))}
+	load := func(id string) (*model.Estate, string, bool) {
+		e, got, err := s.src.Estate(id)
+		switch {
+		case errors.Is(err, snapshot.ErrNotFound):
+			writeError(w, http.StatusNotFound, fmt.Errorf("no saved scan %q", id))
+			return nil, "", false
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, err)
+			return nil, "", false
+		}
+		return filter.Apply(e), got, true
+	}
+	cur, curID, ok := load(q.Get("scan"))
+	if !ok {
+		return
+	}
+	old, baseID, ok := load(base)
+	if !ok {
+		return
+	}
+	w.Header().Set("X-Scan-Id", curID)
+	out := report.Compare(cur, old, curID, baseID)
+	if s.Redact || q.Get("redact") == "1" {
+		// Placeholders come from both scans, names included.
+		keys := model.Combine(cur, old)
+		keys.Name = cur.Name
+		keys.OnPrem = append(keys.OnPrem, model.OnPremSite{Name: old.Name})
+		writeJSON(w, http.StatusOK, redact.For(keys).View(out))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

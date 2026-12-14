@@ -108,6 +108,10 @@ type Subnet struct {
 	CIDR  string `json:"cidr"`
 	// Public is true when the subnet's route table sends 0.0.0.0/0 to an IGW.
 	Public bool `json:"public,omitempty"`
+	// EffectiveRoutes (Azure only) are calculated from the route tables and
+	// peerings the scan read, not read from Azure; overridden routes keep
+	// State "invalid". Longest prefix first.
+	EffectiveRoutes []Route `json:"effectiveRoutes,omitempty"`
 }
 
 // Route is one route of a VPC or Transit Gateway route table. Destination is
@@ -135,6 +139,10 @@ type RouteTable struct {
 	Subnets []string `json:"subnets,omitempty"` // explicit associations
 	EdgeOf  string   `json:"edgeOf,omitempty"`  // IGW or VGW ID for an edge route table
 	Routes  []Route  `json:"routes"`
+	// NoGatewayRoutes (Azure) is set when the route table turns off "propagate
+	// gateway routes": subnets using it get no routes from VPN or ExpressRoute
+	// gateways.
+	NoGatewayRoutes bool `json:"noGatewayRoutes,omitempty"`
 }
 
 type IGW struct {
@@ -171,6 +179,11 @@ type Peering struct {
 	AccepterRegion   string   `json:"accepterRegion"`
 	AccepterCIDRs    []string `json:"accepterCidrs,omitempty"`
 	State            string   `json:"state"`
+	// Azure VNet peering settings that decide what a hub can forward. Each side
+	// of an Azure peering has its own settings; these are the requester side's.
+	AllowForwardedTraffic bool `json:"allowForwardedTraffic,omitempty"`
+	AllowGatewayTransit   bool `json:"allowGatewayTransit,omitempty"`
+	UseRemoteGateways     bool `json:"useRemoteGateways,omitempty"`
 }
 
 type DHCPOptions struct {
@@ -200,6 +213,27 @@ type TransitGateway struct {
 	DNSSupport              bool     `json:"dnsSupport"`
 	CIDRBlocks              []string `json:"cidrBlocks,omitempty"`
 	State                   string   `json:"state"`
+	// Azure Virtual WAN hubs are stored as transit gateways: Kind is
+	// "virtual-hub", WAN is the Virtual WAN it belongs to, CIDRBlocks holds the
+	// hub's address prefix and ASN its router's ASN (65515).
+	Kind string `json:"kind,omitempty"`
+	WAN  string `json:"wan,omitempty"`
+	// RoutingIntent (secured hubs) sends traffic of a kind ("private",
+	// "internet") to a next hop, usually the hub's Azure Firewall.
+	RoutingIntent []RoutingPolicy `json:"routingIntent,omitempty"`
+	// Firewall is the hub's Azure Firewall (secured hub).
+	Firewall string `json:"firewall,omitempty"`
+}
+
+// Transit gateway kinds.
+const (
+	TGWKindVirtualHub = "virtual-hub"
+)
+
+// RoutingPolicy is one routing-intent policy of a Virtual WAN hub.
+type RoutingPolicy struct {
+	Traffic string `json:"traffic"` // private, internet
+	NextHop string `json:"nextHop"`
 }
 
 // Attachment types.
@@ -257,12 +291,17 @@ type RAMShare struct {
 
 type DXConnection struct {
 	Ref
-	Location     string `json:"location"`
-	Bandwidth    string `json:"bandwidth"`
-	State        string `json:"state"`
-	LagID        string `json:"lagId,omitempty"`
-	Hosted       bool   `json:"hosted,omitempty"`
-	OwnerAccount string `json:"ownerAccount"`
+	// Azure ExpressRoute circuits are stored as DX connections with Provider
+	// set to the connectivity provider; a circuit is always a pair of links at
+	// one peering location.
+	ServiceProvider string `json:"serviceProvider,omitempty"`
+	SKU             string `json:"sku,omitempty"`
+	Location        string `json:"location"`
+	Bandwidth       string `json:"bandwidth"`
+	State           string `json:"state"`
+	LagID           string `json:"lagId,omitempty"`
+	Hosted          bool   `json:"hosted,omitempty"`
+	OwnerAccount    string `json:"ownerAccount"`
 	// Site names the on-prem site this link ends at (from the client file or location).
 	Site string `json:"site,omitempty"`
 }
@@ -296,6 +335,9 @@ type VIF struct {
 	DXGatewayID  string    `json:"dxGatewayId,omitempty"`
 	VGWID        string    `json:"vgwId,omitempty"`
 	Peers        []BGPPeer `json:"peers,omitempty"`
+	// Gateways (Azure ExpressRoute) are the gateways connected to this circuit
+	// peering: virtual network gateways or Virtual WAN ExpressRoute gateways.
+	Gateways []string `json:"gateways,omitempty"`
 	// RouteFilterPrefixes are what the customer router advertises (public VIFs).
 	RouteFilterPrefixes []string `json:"routeFilterPrefixes,omitempty"`
 	CustomerASN         int64    `json:"customerAsn,omitempty"`
@@ -326,12 +368,33 @@ type VGW struct {
 	VPCID string `json:"vpcId,omitempty"`
 	ASN   int64  `json:"asn"`
 	State string `json:"state"`
+	// Azure virtual network gateways are stored as VGWs. Kind is "vpn" or
+	// "expressroute"; SKU, active-active and BGP come from the gateway, and
+	// PublicIPs are its public addresses (a VPN from AWS ends at one of them).
+	Kind         string   `json:"kind,omitempty"`
+	SKU          string   `json:"sku,omitempty"`
+	ActiveActive bool     `json:"activeActive,omitempty"`
+	BGP          bool     `json:"bgp,omitempty"`
+	PublicIPs    []string `json:"publicIps,omitempty"`
+	SubnetID     string   `json:"subnetId,omitempty"`
+	// Circuits are the ExpressRoute circuits connected to this gateway.
+	Circuits []string `json:"circuits,omitempty"`
 }
+
+// VGW kinds (Azure).
+const (
+	GatewayVPN          = "vpn"
+	GatewayExpressRoute = "expressroute"
+)
 
 type CustomerGateway struct {
 	Ref
 	IP  string `json:"ip"`
 	ASN int64  `json:"asn"`
+	// Azure local network gateways and VPN sites are stored as customer
+	// gateways: CIDRs are the on-prem ranges configured on them.
+	CIDRs []string `json:"cidrs,omitempty"`
+	Site  string   `json:"site,omitempty"`
 }
 
 type VPNTunnel struct {
@@ -375,8 +438,11 @@ type CloudFrontDistribution struct {
 type FirewallEndpoint struct {
 	AZ         string `json:"az"`
 	SubnetID   string `json:"subnetId"`
-	EndpointID string `json:"endpointId"` // vpce id
+	EndpointID string `json:"endpointId"` // vpce id, or the Azure IP configuration ID
 	Status     string `json:"status"`
+	// IP is the private address traffic is sent to (Azure Firewall: the
+	// next-hop IP that user-defined routes point at).
+	IP string `json:"ip,omitempty"`
 }
 
 type FirewallPolicySummary struct {
@@ -402,6 +468,8 @@ type Firewall struct {
 	DeleteProtection bool                  `json:"deleteProtection"`
 	LogDestinations  []string              `json:"logDestinations,omitempty"` // empty: no logging
 	Status           string                `json:"status"`
+	// SKU is the Azure Firewall tier (Basic, Standard, Premium).
+	SKU string `json:"sku,omitempty"`
 }
 
 // ---- DNS -----------------------------------------------------------------
@@ -444,6 +512,9 @@ type HostedZone struct {
 	// Names lists record names, so split-horizon and flow names can be resolved.
 	Names      []string    `json:"names,omitempty"`
 	RecordSets []DNSRecord `json:"recordSets,omitempty"`
+	// AutoRegistration (Azure Private DNS) lists the linked VNets whose VMs
+	// register their names in the zone.
+	AutoRegistration []string `json:"autoRegistration,omitempty"`
 }
 
 type DNSRecord struct {

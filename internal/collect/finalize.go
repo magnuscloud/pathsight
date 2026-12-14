@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/magnuscloud/pathsight/internal/azure"
 	"github.com/magnuscloud/pathsight/internal/model"
 )
 
@@ -23,10 +24,19 @@ func Finalize(e *model.Estate, pinned map[string]string) {
 			a.Account = a.ResourceOwner // the account that owns the VPC owns the attachment
 		}
 	}
+	linkAzureGateways(e)
 	e.OnPrem = append(e.OnPrem, deriveOnPrem(e)...)
+	e.OnPrem = append(e.OnPrem, azureOnPrem(e)...)
 	DetectRoles(e, pinned)
 	model.AssignStages(e, nil)
 	sortEstate(e)
+	// Azure subnets get calculated effective routes, also in an estate that
+	// merges AWS and Azure scans.
+	for i := range e.Subnets {
+		if e.Subnets[i].Provider == model.ProviderAzure {
+			e.Subnets[i].EffectiveRoutes = azure.EffectiveRoutes(e, e.Subnets[i].ID)
+		}
+	}
 }
 
 // resolveAZs fills in AZs for VPC attachments, resolver endpoints and
@@ -106,7 +116,7 @@ func deriveOnPrem(e *model.Estate) []model.OnPremSite {
 	for _, rt := range e.TGWRouteTables {
 		for _, r := range rt.Routes {
 			a, ok := att[r.TargetID]
-			if !ok || (a.Type != model.AttDXGW && a.Type != model.AttVPN) || r.State != "active" {
+			if !ok || a.Provider == model.ProviderAzure || (a.Type != model.AttDXGW && a.Type != model.AttVPN) || r.State != "active" {
 				continue
 			}
 			cidrs := r.Expanded
@@ -167,7 +177,11 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 		mark(g.Owner, model.RoleHub, "owns Direct Connect gateway "+g.ID)
 	}
 	for _, f := range e.Firewalls {
-		mark(f.Account, model.RoleInspection, "owns Network Firewall "+f.Name)
+		kind := "Network Firewall"
+		if f.Provider == model.ProviderAzure {
+			kind = "Azure Firewall"
+		}
+		mark(f.Account, model.RoleInspection, "owns "+kind+" "+f.Name)
 	}
 	natVPC := map[string]bool{}
 	for _, n := range e.NATs {
@@ -179,6 +193,37 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 		}
 		if hubTGW[a.TGWID] && a.Type == model.AttVPC && a.ResourceOwner != "" {
 			mark(a.ResourceOwner, model.RoleSpoke, "VPC attached to Transit Gateway "+a.TGWID)
+		}
+	}
+	// Azure has no Transit Gateway in a classic hub-and-spoke: the hub is a VNet
+	// peered with several others. A VNet peered with two or more other VNets is a
+	// hub, and the VNets peered with it are spokes. Each side of an Azure peering
+	// is its own object, so peers are counted once per VNet, case-insensitively.
+	peers := map[string]map[string]bool{}
+	owner := map[string]string{}
+	for _, p := range e.Peerings {
+		if p.Provider != model.ProviderAzure || p.RequesterVPC == "" || p.AccepterVPC == "" {
+			continue
+		}
+		a, b := strings.ToLower(p.RequesterVPC), strings.ToLower(p.AccepterVPC)
+		owner[a], owner[b] = p.RequesterAccount, p.AccepterAccount
+		for _, x := range [][2]string{{a, b}, {b, a}} {
+			if peers[x[0]] == nil {
+				peers[x[0]] = map[string]bool{}
+			}
+			peers[x[0]][x[1]] = true
+		}
+	}
+	for _, vnet := range sortedKeys(peers) {
+		others := peers[vnet]
+		if len(others) < 2 || owner[vnet] == "" {
+			continue
+		}
+		mark(owner[vnet], model.RoleHub, fmt.Sprintf("VNet %s is peered with %d other VNets", vnetName(vnet), len(others)))
+		for _, o := range sortedKeys(others) {
+			if owner[o] != "" && owner[o] != owner[vnet] {
+				mark(owner[o], model.RoleSpoke, "VNet "+vnetName(o)+" is peered with hub VNet "+vnetName(vnet))
+			}
 		}
 	}
 	for _, r := range e.ResolverRules {
@@ -201,6 +246,24 @@ func DetectRoles(e *model.Estate, pinned map[string]string) {
 			}
 		}
 	}
+}
+
+// sortedKeys returns a map's keys in order, so reasons come out the same each run.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// vnetName returns the last part of an Azure resource ID, the VNet's name.
+func vnetName(id string) string {
+	if i := strings.LastIndex(id, "/"); i >= 0 {
+		return id[i+1:]
+	}
+	return id
 }
 
 // CIDROverlap reports whether two CIDRs share addresses.
