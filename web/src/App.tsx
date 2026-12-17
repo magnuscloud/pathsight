@@ -10,25 +10,50 @@ import Reports from "./pages/Reports";
 import Diagnostics from "./pages/Diagnostics";
 import Connect from "./pages/Connect";
 import ConnectAzure from "./pages/ConnectAzure";
+import Overview from "./pages/Overview";
+import FirewallInsights from "./pages/FirewallInsights";
+import DNSDomains from "./pages/DNSDomains";
 import { useRedact } from "./lib/redact";
 import ErrorBoundary from "./components/ErrorBoundary";
 
-const screens = [
-  { path: "/connect", label: "Connect AWS" },
-  { path: "/connect-azure", label: "Connect Azure" },
-  { path: "/topology", label: "Topology" },
-  { path: "/path-analyzer", label: "Path Analyzer" },
-  { path: "/dns", label: "DNS Explorer" },
-  { path: "/hybrid", label: "Hybrid Connectivity" },
-  { path: "/findings", label: "Findings" },
-  { path: "/reports", label: "Reports" },
-  { path: "/diagnostics", label: "Diagnostics" },
+const groups = [
+  {
+    label: "Analyze",
+    screens: [
+      { path: "/overview", label: "Overview" },
+      { path: "/path-analyzer", label: "Path analysis" },
+      { path: "/firewall", label: "Firewall insights" },
+      { path: "/dns-domains", label: "DNS & domains" },
+    ],
+  },
+  {
+    label: "Explore",
+    screens: [
+      { path: "/topology", label: "Topology" },
+      { path: "/hybrid", label: "Hybrid connectivity" },
+      { path: "/dns", label: "DNS explorer" },
+      { path: "/findings", label: "Findings" },
+      { path: "/reports", label: "Reports" },
+    ],
+  },
+  {
+    label: "Collect",
+    screens: [
+      { path: "/connect", label: "Connect AWS" },
+      { path: "/connect-azure", label: "Connect Azure" },
+      { path: "/diagnostics", label: "Diagnostics" },
+    ],
+  },
 ];
 
-// The landing page is Connect AWS: it shows the sign-in and what is scanned,
-// and it never depends on the estate, so bad data cannot blank it.
-function Home() {
-  return <Navigate to="/connect" replace />;
+// The landing page is the Overview once there is a scan (or the demo), and
+// Connect AWS before the first scan: Connect never depends on the estate, so
+// bad data cannot blank it.
+function Home({ demo }: { demo?: boolean }) {
+  const scans = useApi<unknown[]>(demo ? "" : "/api/v1/scans");
+  if (!demo && scans.loading) return null;
+  const has = demo || (Array.isArray(scans.data) && scans.data.length > 0);
+  return <Navigate to={has ? "/overview" : "/connect"} replace />;
 }
 
 export default function App() {
@@ -43,10 +68,15 @@ export default function App() {
           <strong>PathSight</strong>
           <span>Network &amp; DNS Intelligence</span>
         </div>
-        {screens.map((s) => (
-          <NavLink key={s.path} to={s.path} className={({ isActive }) => (isActive ? "active" : "")}>
-            {s.label}
-          </NavLink>
+        {groups.map((g) => (
+          <div key={g.label} className="navgroup">
+            <span className="navhead">{g.label}</span>
+            {g.screens.map((s) => (
+              <NavLink key={s.path} to={s.path} className={({ isActive }) => (isActive ? "active" : "")}>
+                {s.label}
+              </NavLink>
+            ))}
+          </div>
         ))}
         <div className="foot">
           <label className="toggle" title="Replace account IDs, ARNs, IPs, CIDRs and names with placeholders">
@@ -60,7 +90,10 @@ export default function App() {
       <main>
         <ErrorBoundary key={location.pathname}>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={info.loading ? null : <Home demo={info.data?.demo} />} />
+          <Route path="/overview" element={<Overview />} />
+          <Route path="/firewall" element={<FirewallInsights />} />
+          <Route path="/dns-domains" element={<DNSDomains />} />
           <Route path="/connect" element={<Connect />} />
           <Route path="/connect-azure" element={<ConnectAzure />} />
           <Route path="/topology" element={<Topology />} />

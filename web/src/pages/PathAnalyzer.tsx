@@ -16,16 +16,12 @@ import {
   type End,
   type PortSpec,
 } from "../lib/paths";
+import { ago } from "../lib/format";
+import { evidenceFile, firstBlock, headline } from "../lib/insights";
 import { useRedact } from "../lib/redact";
 import { mapLink } from "../lib/topology";
-import type { Hop, PathChoices, PortCheck, PortFilterCheck, Preset, Target, TracePath, TraceResult } from "../lib/types";
+import type { FirewallEval, Hop, PathChoices, PortCheck, PortFilterCheck, Preset, Summary, Target, TracePath, TraceResult } from "../lib/types";
 import { useApi } from "../lib/useApi";
-
-const verdictText: Record<TraceResult["verdict"], string> = {
-  reachable: "reachable",
-  "not-reachable": "not reachable",
-  unknown: "unknown",
-};
 
 const statusTone: Record<Hop["status"], string> = {
   ok: "",
@@ -103,7 +99,7 @@ function EndPicker({ label, value, onChange, choices, targets, onTarget }: {
       <input
         value={value.ip}
         onChange={(ev) => onChange({ ...value, ip: ev.target.value })}
-        placeholder="10.20.1.15"
+        placeholder={label === "Destination" ? "10.20.1.15 or a name" : "10.20.1.15"}
         aria-label={`${label} IP address`}
         disabled={isInst}
         title={isInst ? "The instance's own address is used" : undefined}
@@ -284,10 +280,99 @@ function PathTable({ title, path }: { title: string; path: TracePath }) {
   );
 }
 
+function HopStrip({ path }: { path: TracePath }) {
+  if (path.verdict === "not-computed" || path.hops.length === 0) return null;
+  return (
+    <ol className="hopstrip" aria-label="Forward path">
+      {path.hops.map((h, i) => (
+        <li key={i} className={`hop ${h.status}`} title={`${h.where} · ${h.decidedBy}`}>
+          <span className="n">{i + 1}</span>
+          <span className="t">{h.title}</span>
+          {h.firewall && <span className="fw">{h.firewall}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const evalTone: Record<FirewallEval["verdict"], string> = { allowed: "tone-ok", blocked: "tone-bad", unknown: "unknown", "not-read": "unknown" };
+
+function FirewallCard({ f }: { f: FirewallEval }) {
+  return (
+    <div className={`notice fweval ${f.verdict}`}>
+      <div>
+        <b>{f.firewall}</b> <span className="muted small">{f.provider === "azure" ? "Azure Firewall" : "AWS Network Firewall"}{f.order ? ` · ${f.order} order` : ""}</span>{" "}
+        <span className={`status ${evalTone[f.verdict]}`}>{f.verdict}</span>
+      </div>
+      <div>{f.summary}</div>
+      {f.decided && <div className="mono small">Decided by {f.decided.group} #{f.decided.rule.order}: {f.decided.rule.text || f.decided.rule.name}</div>}
+      {f.default && !f.decided && <div className="small">No rule matched, so the default action decided: {f.default}</div>}
+      {f.closest && <div className="small">Closest rule that did not match: {f.closest.group} #{f.closest.rule.order} {f.closest.rule.name ?? ""} ({f.closest.detail})</div>}
+      {f.missing && f.missing.length > 0 && <div className="small">Not read: {f.missing.join(", ")}</div>}
+      {f.steps.length > 0 && (
+        <details>
+          <summary className="small">Every rule checked, in order ({f.steps.length})</summary>
+          <table className="hops">
+            <thead><tr><th>Group</th><th>#</th><th>Rule</th><th>Result</th><th>Why</th></tr></thead>
+            <tbody>
+              {f.steps.map((st, i) => (
+                <tr key={i} className={st.result === "match" && /drop|deny|reject/i.test(st.rule.action) ? "bad" : ""}>
+                  <td>{st.group}</td>
+                  <td>{st.rule.order}</td>
+                  <td>{st.rule.name || st.rule.id || st.rule.action}</td>
+                  <td>{st.result}</td>
+                  <td className="small">{st.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Evidence({ r, scannedAt }: { r: TraceResult; scannedAt?: string }) {
+  const h = headline(r);
+  const block = firstBlock(r);
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(evidenceFile({ scannedAt, result: r }));
+    a.download = "pathsight-trace.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <>
+      <div className={`verdictbar ${h.tone}`}>
+        <div className="headline">{h.text}</div>
+        <div><b>{r.from.label}</b> → <b>{r.to.label}</b> · {r.flow}</div>
+        <div>{r.summary}</div>
+        <div className="row small">
+          {r.asymmetric && <span className="status tone-warn">asymmetric</span>}
+          {r.bypass && <span className="status tone-bad">bypasses {r.bypass}</span>}
+          <span className="muted">Calculated from the scan read {ago(scannedAt)}, not tested with live traffic.</span>
+          <Link to={mapLink(resultFlow(r))}>Show on the map</Link>
+          <button type="button" className="link" onClick={download}>Download evidence (JSON)</button>
+        </div>
+      </div>
+      <HopStrip path={r.forward} />
+      {block && (
+        <div className="notice warn firstblock">
+          <b>First blocking evidence:</b> {block.where}
+          <div>{block.what}</div>
+          {block.detail && <div className="muted small">{block.detail}</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function PathAnalyzer() {
   const { url, redact } = useRedact();
   const [query, setQuery] = useSearchParams();
   const choices = useApi<PathChoices>(url("/api/v1/paths/options"));
+  const summary = useApi<Summary>(url("/api/v1/summary"));
   const [from, setFrom] = useState<End>({ place: "ip", ip: "" });
   const [to, setTo] = useState<End>({ place: "ip", ip: "" });
   const [port, setPort] = useState<PortSpec>(noPort);
@@ -344,7 +429,7 @@ export default function PathAnalyzer() {
 
   return (
     <section className="paths">
-      <h1>Path Analyzer</h1>
+      <h1>Path analysis</h1>
       <FilterBar />
       <form className="form" onSubmit={(ev) => { ev.preventDefault(); run(); }}>
         <EndPicker label="Source" value={from} onChange={setFrom} choices={c} targets={targets} />
@@ -354,7 +439,8 @@ export default function PathAnalyzer() {
       </form>
       <p className="muted small">
         Pick an instance or VM to trace from its own subnet and address. With a port, the security groups, network ACLs and network security
-        groups at both ends are checked too; firewall rules and on-prem filters are not.{" "}
+        groups at both ends and the rules of AWS Network Firewall and Azure Firewall on the path are checked too; on-prem filters are not. The
+        destination can be a DNS name: it is resolved as the source network would, and checked against firewall domain rules.{" "}
         {!hasPort(port) && "Without a port, only the routes are traced."}
       </p>
       <TargetForm choices={c} own={own} onSave={saveOwn} />
@@ -370,17 +456,13 @@ export default function PathAnalyzer() {
       {asked && result.error && <p className="notice warn">{result.error}</p>}
       {r && (
         <>
-          <div className={`notice verdict ${r.verdict}`}>
-            <div><b>Flow:</b> {r.flow} · <b>{r.from.label}</b> → <b>{r.to.label}</b></div>
-            <div>
-              <b>Verdict: {verdictText[r.verdict]} (calculated)</b> · {r.summary}
-              {r.asymmetric && <> <span className="status tone-warn">⚠ asymmetric</span></>}
-              {r.bypass && <> <span className="status tone-bad">bypasses {r.bypass}</span></>}
-            </div>
-            <div className="muted small">
-              Calculated from saved routes{r.ports ? " and filters" : ""}, not verified with live traffic. <Link to={mapLink(resultFlow(r))}>Show on the map</Link>
-            </div>
-          </div>
+          <Evidence r={r} scannedAt={summary.data?.scannedAt} />
+          {r.ports?.firewalls && r.ports.firewalls.length > 0 && (
+            <>
+              <h2>Firewall rules on the path</h2>
+              {r.ports.firewalls.map((f) => <FirewallCard key={f.firewall} f={f} />)}
+            </>
+          )}
           {r.ports && <PortTable pc={r.ports} />}
           <PathTable title="Forward path" path={r.forward} />
           <PathTable title="Return path" path={r.return} />

@@ -253,7 +253,7 @@ export interface PathChoices { clouds: Place[]; sites: Place[]; targets?: Target
 export interface Endpoint { kind: "cloud" | "onprem" | "internet"; ip: string; vpcId?: string; subnetId?: string; instance?: string; site?: string; provider?: string; account?: string; label: string }
 /** One filter a flow passes at one end (see internal/trace/ports.go). */
 export interface PortFilterCheck {
-  side: "source" | "destination";
+  side: "source" | "path" | "destination";
   what: string;
   name: string;
   direction: string;
@@ -267,6 +267,8 @@ export interface PortCheck {
   summary: string;
   checks: PortFilterCheck[];
   notChecked?: string[];
+  /** Each firewall on the path whose rules were read, evaluated in order. */
+  firewalls?: FirewallEval[];
 }
 export interface Hop {
   title: string;
@@ -410,4 +412,111 @@ export interface ScanDiff {
   networksRemoved: string[];
   summary: string;
   note?: string;
+}
+
+// Firewall rules (internal/model/firewall.go, internal/fwrules).
+export interface PortRange { from: number; to: number }
+export interface FirewallRule {
+  order: number;
+  id?: string;
+  name?: string;
+  action: string;
+  protocol?: string;
+  sources?: string[];
+  sourcePorts?: PortRange[];
+  destinations?: string[];
+  ports?: PortRange[];
+  domains?: string[];
+  collection?: string;
+  layer?: string;
+  text?: string;
+  unknown?: string;
+}
+export interface FirewallStep { group: string; rule: FirewallRule; result: "no-match" | "match" | "maybe" | "alert"; detail: string }
+export interface FirewallEval {
+  firewall: string;
+  provider?: string;
+  flow: string;
+  verdict: "allowed" | "blocked" | "unknown" | "not-read";
+  decided?: FirewallStep;
+  default?: string;
+  summary: string;
+  closest?: FirewallStep;
+  steps: FirewallStep[];
+  missing?: string[];
+  order?: string;
+}
+
+// Overview (GET /api/v1/overview, see internal/insights/overview.go).
+export interface Ratio { healthy: number; total: number; percent: number }
+export interface FailingPath { from: string; to: string; verdict: string; summary: string; trace: Preset }
+export interface PostureCell extends Ratio { stage: string; region: string; networks: number; failing?: FailingPath[] }
+export interface OverviewTiles {
+  accountsScanned: number; accountsTotal: number; accountsFailed: number; accountsPartial: number; permissionGaps: number;
+  networks: number; subnets: number; regions: number; transitHubs: number; attachments: number; routeProblems: number;
+  firewalls: number; rulesRead: number; ruleIssues: number; zones: number; dnsIssues: number; dnsHigh: number;
+}
+export interface RunRow {
+  account: string; name: string; provider: string; role?: string; stage: string; status: string; source?: string;
+  regions?: string[]; resources: number; scannedAt?: string; skips: number; denied: number; lastError?: string;
+}
+export interface Overview {
+  tiles: OverviewTiles;
+  stages: { stage: string; label: string }[];
+  regions: string[];
+  posture: PostureCell[];
+  healthy: Ratio;
+  definition: string;
+  dependencies: { sites: number; vpns: number; circuits: number; forwardRules: number; egress: number; peerings: number; endpoints: number; crossCloud: boolean };
+  runs: RunRow[];
+  topFindings: Finding[];
+  findingCounts: Record<string, number>;
+  scannedAt?: string;
+  notAvailable: string[];
+}
+
+// Firewall insights (GET /api/v1/firewall/insights, see internal/insights/firewall.go).
+export interface FirewallGroup { name: string; kind: string; priority?: number; read: boolean; rules: number; unparsed?: number; updatedAt?: string }
+export interface FirewallInfo {
+  id: string; name: string; provider: string; account: string; accountName: string; region: string; policy: string;
+  order: string; default: string; groups: FirewallGroup[]; variables?: Record<string, string[]>; updatedAt?: string; rulesRead: boolean;
+}
+export interface RuleRow {
+  firewall: string; firewallId: string; provider: string; group: string; position: number; rule: FirewallRule;
+  shadowedBy?: string; conflict?: boolean; broad?: string; requested?: string; unused: string;
+}
+export type RequestedStatus = "active" | "pending-sync" | "missing" | "not-effective" | "drift" | "removed" | "unknown";
+export interface RequestedRow {
+  destination: string; ips?: string[]; proto?: string; port?: number; source?: string; account?: string; stage?: string; region?: string;
+  ruleGroup?: string; removed?: boolean; requestedAt?: string;
+  firewall?: string; status: RequestedStatus; active?: string; effective: string; effectiveBy?: string; detail: string; flow?: string;
+}
+export interface FirewallInsights {
+  counts: {
+    firewalls: number; rulesRead: number; groupsNotRead: number; shadowed: number; conflicts: number; broad: number; unparsed: number;
+    requested: number; active: number; pendingSync: number; missing: number; notEffective: number; drift: number;
+  };
+  firewalls: FirewallInfo[];
+  rules: RuleRow[];
+  requested?: { source: string; file?: string; readAt?: string; syncWindow?: string; error?: string; rows: RequestedRow[] };
+  notAvailable: string[];
+}
+
+// DNS health (GET /api/v1/dns/health, see internal/insights/dns.go).
+export interface ZoneRow {
+  id: string; domain: string; provider: string; account: string; accountName: string; private: boolean; records: number;
+  vpcs: string[]; hubLinked: boolean; status: "ok" | "warn" | "fail"; problems: string[];
+}
+export interface DNSIssue { kind: string; severity: Severity; domain: string; detail: string; fix: string }
+export interface ForwardRow { domain: string; targets: string[]; vpcs: string[]; missing: string[]; provider: string }
+export interface DNSHealth {
+  counts: { privateZones: number; publicZones: number; missingHub: number; overlaps: number; empty: number; unassociated: number; offNaming: number; legacy: number; forwardedRules: number; issues: number };
+  zones: ZoneRow[];
+  issues: DNSIssue[];
+  hubVpcs: string[];
+  hubSource: string;
+  forwarded: ForwardRow[];
+  zoneSuffixes?: string[];
+  legacySuffixes?: string[];
+  notAvailable: string[];
 }

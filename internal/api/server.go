@@ -377,6 +377,10 @@ func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
 		}
 		q = cloneValues(q)
 		q.Set("to", ip)
+		// The name decides where the destination is, not the picked network.
+		q.Del("toVpc")
+		q.Del("toSite")
+		q.Del("toInstance")
 		host, note = name, n
 	}
 	to, err := end("to")
