@@ -45,7 +45,8 @@ type CachedAccount struct {
 // ReadsVersion goes up when a scan starts reading something new, so cached
 // accounts are read again once. 2: instances, security groups, network ACLs
 // (AWS) and network interfaces and network security groups (Azure).
-const ReadsVersion = 2
+// 3: firewall rule groups and rule collections, so rules can be evaluated.
+const ReadsVersion = 3
 
 // AccountCache stores one entry per account.
 type AccountCache interface {

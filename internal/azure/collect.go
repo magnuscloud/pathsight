@@ -241,8 +241,7 @@ func (k *Collector) Collect(ctx context.Context, e *model.Estate) bool {
 	return true
 }
 
-// firewalls reads Azure Firewalls and, for each policy, only its name and the
-// names of its rule collection groups. Rules themselves are not read.
+// firewalls reads Azure Firewalls, their policies and the policies' rules.
 func (k *Collector) firewalls(ctx context.Context, e *model.Estate, skip func(string, error)) {
 	policies := map[string]model.FirewallPolicySummary{}
 	if err := k.list(ctx, "/subscriptions/"+k.Subscription+"/providers/Microsoft.Network/azureFirewalls?api-version="+apiNet, func(v map[string]any) error {
@@ -277,22 +276,32 @@ func (k *Collector) firewalls(ctx context.Context, e *model.Estate, skip func(st
 		if pid := str(p, "firewallPolicy", "id"); pid != "" {
 			pol, ok := policies[strings.ToLower(pid)]
 			if !ok {
-				pol = k.policy(ctx, pid, skip)
+				pol = k.policy(ctx, e, pid, skip)
 				policies[strings.ToLower(pid)] = pol
 			}
 			fw.Policy = pol
 		} else {
-			// Classic rules on the firewall itself: keep only the collection names.
+			// Classic rules on the firewall itself: one rule group per kind.
 			fw.Policy = model.FirewallPolicySummary{Name: "classic rules"}
-			for _, kind := range []string{"natRuleCollections", "networkRuleCollections", "applicationRuleCollections"} {
-				if rc, ok := p[kind].([]any); ok {
-					for _, c := range rc {
-						cm, _ := c.(map[string]any)
-						if n, _ := cm["name"].(string); n != "" {
-							fw.Policy.StatefulRuleGroups = append(fw.Policy.StatefulRuleGroups, n)
-						}
+			for i, kind := range []string{"natRuleCollections", "networkRuleCollections", "applicationRuleCollections"} {
+				rc, _ := p[kind].([]any)
+				for _, c := range rc {
+					cm, _ := c.(map[string]any)
+					if n, _ := cm["name"].(string); n != "" {
+						fw.Policy.StatefulRuleGroups = append(fw.Policy.StatefulRuleGroups, n)
 					}
 				}
+				if i == 0 || len(rc) == 0 {
+					continue
+				}
+				layer := "network"
+				if i == 2 {
+					layer = "application"
+				}
+				gid := id + "/" + kind
+				fw.Policy.Groups = append(fw.Policy.Groups, model.PolicyGroupRef{Name: name + " " + layer + " rules", ID: gid, Kind: "stateful", Priority: i})
+				e.FirewallRuleGroups = append(e.FirewallRuleGroups, model.FirewallRuleGroup{Ref: k.ref(gid, name+" "+layer+" rules", loc),
+					ARN: gid, Kind: "stateful", Order: "strict", Rules: collectionRules(rc, layer)})
 			}
 			fw.Policy.Empty = len(fw.Policy.StatefulRuleGroups) == 0
 		}
@@ -303,10 +312,10 @@ func (k *Collector) firewalls(ctx context.Context, e *model.Estate, skip func(st
 	}
 }
 
-// policy reads a firewall policy's name and its rule collection group names,
-// in priority order. The policy may live in another subscription; a call that
-// fails is a skip and the policy keeps the name from its ID.
-func (k *Collector) policy(ctx context.Context, id string, skip func(string, error)) model.FirewallPolicySummary {
+// policy reads a firewall policy, its rule collection groups in priority
+// order and their rules. The policy may live in another subscription; a call
+// that fails is a skip and the policy keeps the name from its ID.
+func (k *Collector) policy(ctx context.Context, e *model.Estate, id string, skip func(string, error)) model.FirewallPolicySummary {
 	out := model.FirewallPolicySummary{Name: lastSegment(id), ARN: id}
 	var pol map[string]any
 	if err := k.C.Get(ctx, k.Tenant, id+"?api-version="+apiNet, &pol); err != nil {
@@ -316,15 +325,28 @@ func (k *Collector) policy(ctx context.Context, id string, skip func(string, err
 	if n, _ := pol["name"].(string); n != "" {
 		out.Name = n
 	}
+	loc, _ := pol["location"].(string)
+	if base := str(props(pol), "basePolicy", "id"); base != "" {
+		// Rules inherited from a parent policy run first; PathSight does not
+		// read them, so evaluation says the result is not known.
+		out.Groups = append(out.Groups, model.PolicyGroupRef{Name: "parent policy " + lastSegment(base), ID: base, Kind: "stateful"})
+	}
 	type group struct {
-		name     string
+		name, id string
 		priority float64
+		colls    []any
 	}
 	var groups []group
 	if err := k.list(ctx, id+"/ruleCollectionGroups?api-version="+apiNet, func(g map[string]any) error {
 		n, _ := g["name"].(string)
-		prio, _ := props(g)["priority"].(float64)
-		groups = append(groups, group{n, prio})
+		gid, _ := g["id"].(string)
+		if gid == "" {
+			gid = id + "/ruleCollectionGroups/" + n
+		}
+		gp := props(g)
+		prio, _ := gp["priority"].(float64)
+		colls, _ := gp["ruleCollections"].([]any)
+		groups = append(groups, group{n, gid, prio, colls})
 		return nil
 	}); err != nil {
 		skip("list rule collection groups of "+out.Name, err)
@@ -333,6 +355,22 @@ func (k *Collector) policy(ctx context.Context, id string, skip func(string, err
 	sort.SliceStable(groups, func(i, j int) bool { return groups[i].priority < groups[j].priority })
 	for _, g := range groups {
 		out.StatefulRuleGroups = append(out.StatefulRuleGroups, g.name)
+		out.Groups = append(out.Groups, model.PolicyGroupRef{Name: g.name, ID: g.id, Kind: "stateful", Priority: int(g.priority)})
+		seen := false
+		for _, x := range e.FirewallRuleGroups {
+			if strings.EqualFold(x.ARN, g.id) {
+				seen = true
+			}
+		}
+		if !seen {
+			rg := model.FirewallRuleGroup{Ref: k.ref(g.id, g.name, loc), ARN: g.id, Kind: "stateful", Order: "strict", Rules: collectionRules(g.colls, "")}
+			for _, r := range rg.Rules {
+				if r.Unknown != "" {
+					rg.Unparsed++
+				}
+			}
+			e.FirewallRuleGroups = append(e.FirewallRuleGroups, rg)
+		}
 	}
 	out.Empty = len(groups) == 0
 	return out

@@ -92,6 +92,9 @@ func Run(ctx context.Context, paths auth.Paths, a *auth.Auth, st *auth.State, o 
 	if err != nil {
 		return "", nil, err
 	}
+	if hints != nil && hints.Profile != nil {
+		est.Profile = hints.Profile
+	}
 	id, err := snapshot.NewStore(paths).Save(est)
 	return id, est, err
 }

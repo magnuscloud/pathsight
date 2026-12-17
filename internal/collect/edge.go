@@ -75,6 +75,9 @@ func (s *scope) firewallPolicy(ctx context.Context, api NFWAPI, arn *string) mod
 		m.Name, m.ARN = aws.ToString(r.FirewallPolicyName), aws.ToString(r.FirewallPolicyArn)
 		m.Capacity = aws.ToInt32(r.ConsumedStatefulRuleCapacity) + aws.ToInt32(r.ConsumedStatelessRuleCapacity)
 	}
+	if r := out.FirewallPolicyResponse; r != nil && r.LastModifiedTime != nil {
+		m.UpdatedAt = r.LastModifiedTime.UTC()
+	}
 	if p := out.FirewallPolicy; p != nil {
 		m.StatelessDefault, m.StatelessFragment, m.StatefulDefault = p.StatelessDefaultActions, p.StatelessFragmentDefaultActions, p.StatefulDefaultActions
 		if p.StatefulEngineOptions != nil {
@@ -82,9 +85,21 @@ func (s *scope) firewallPolicy(ctx context.Context, api NFWAPI, arn *string) mod
 		}
 		for _, g := range p.StatefulRuleGroupReferences {
 			m.StatefulRuleGroups = append(m.StatefulRuleGroups, arnName(aws.ToString(g.ResourceArn)))
+			m.Groups = append(m.Groups, model.PolicyGroupRef{Name: arnName(aws.ToString(g.ResourceArn)), ID: aws.ToString(g.ResourceArn),
+				Kind: "stateful", Priority: int(aws.ToInt32(g.Priority))})
+			s.ruleGroup(ctx, api, aws.ToString(g.ResourceArn), "stateful")
 		}
 		for _, g := range p.StatelessRuleGroupReferences {
 			m.StatelessRuleGroups = append(m.StatelessRuleGroups, arnName(aws.ToString(g.ResourceArn)))
+			m.Groups = append(m.Groups, model.PolicyGroupRef{Name: arnName(aws.ToString(g.ResourceArn)), ID: aws.ToString(g.ResourceArn),
+				Kind: "stateless", Priority: int(aws.ToInt32(g.Priority))})
+			s.ruleGroup(ctx, api, aws.ToString(g.ResourceArn), "stateless")
+		}
+		if pv := p.PolicyVariables; pv != nil && len(pv.RuleVariables) > 0 {
+			m.Variables = map[string][]string{}
+			for k, v := range pv.RuleVariables {
+				m.Variables[k] = v.Definition
+			}
 		}
 		m.Empty = len(p.StatefulRuleGroupReferences) == 0 && len(p.StatelessRuleGroupReferences) == 0
 	}

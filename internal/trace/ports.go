@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/magnuscloud/pathsight/internal/fwrules"
 	"github.com/magnuscloud/pathsight/internal/model"
 )
 
@@ -14,6 +15,9 @@ import (
 type Port struct {
 	Proto string `json:"proto"` // tcp, udp, icmp
 	Port  int    `json:"port,omitempty"`
+	// Host is the name the client asks for (TLS SNI or HTTP Host), when the
+	// destination was given as a name; firewall domain rules use it.
+	Host string `json:"host,omitempty"`
 }
 
 func (p Port) String() string {
@@ -78,6 +82,9 @@ type PortCheck struct {
 	Summary    string   `json:"summary"`
 	Checks     []Check  `json:"checks"`
 	NotChecked []string `json:"notChecked,omitempty"`
+	// Firewalls is the rule evaluation of each firewall on the path whose
+	// rules were read.
+	Firewalls []fwrules.Result `json:"firewalls,omitempty"`
 }
 
 // TracePort is Trace with a port: the filters at both ends are checked, and
@@ -90,6 +97,25 @@ func TracePort(e *model.Estate, from, to Endpoint, p *Port) Result {
 	}
 	pc := CheckPorts(e, from, to, *p, r)
 	r.Ports = &pc
+	for _, fr := range pc.Firewalls {
+		for _, path := range []*Path{&r.Forward, &r.Return} {
+			for i := range path.Hops {
+				h := &path.Hops[i]
+				if h.Firewall != fr.Firewall || !strings.Contains(h.Decided, "rules") {
+					continue
+				}
+				h.Decided = firewallKind(fr.Provider) + ": " + fr.Summary
+				switch fr.Verdict {
+				case fwrules.Blocked:
+					h.Status = StatusBlocked
+				case fwrules.Unknown:
+					if h.Status == StatusOK {
+						h.Status = StatusWarn
+					}
+				}
+			}
+		}
+	}
 	if r.Verdict != Reachable {
 		return r
 	}
@@ -106,10 +132,10 @@ func TracePort(e *model.Estate, from, to Endpoint, p *Port) Result {
 	return r
 }
 
-// CheckPorts checks a port against the filters at both ends of a flow. Only
-// the ends are checked: filters on subnets in between (Transit Gateway
-// attachment or firewall subnets), firewall rules and on-prem are listed as
-// not checked.
+// CheckPorts checks a port against the filters at both ends of a flow and the
+// rules of the firewalls on the path, where they were read. Filters on subnets
+// in between (Transit Gateway attachment or firewall subnets), firewalls whose
+// rules were not read and on-prem are listed as not checked.
 func CheckPorts(e *model.Estate, from, to Endpoint, p Port, r Result) PortCheck {
 	c := &checker{e: e, p: p}
 	pc := PortCheck{Port: p.String(), Checks: []Check{}}
@@ -137,15 +163,43 @@ func CheckPorts(e *model.Estate, from, to Endpoint, p Port, r Result) PortCheck 
 	fws := append(append([]string(nil), r.Forward.Firewalls...), r.Return.Firewalls...)
 	seen := map[string]bool{}
 	for _, f := range fws {
-		if !seen[f] {
-			seen[f] = true
-			pc.NotChecked = append(pc.NotChecked, "The rules of firewall "+f+" are not read, so whether it allows "+p.String()+" is not known.")
+		if seen[f] {
+			continue
 		}
+		seen[f] = true
+		fw := firewallByName(e, f, r)
+		if fw == nil || !fwrules.HasRules(e, fw) {
+			pc.NotChecked = append(pc.NotChecked, "The rules of firewall "+f+" are not read, so whether it allows "+p.String()+" is not known.")
+			continue
+		}
+		src, err1 := netip.ParseAddr(from.IP)
+		dst, err2 := netip.ParseAddr(to.IP)
+		if err1 != nil || err2 != nil {
+			pc.NotChecked = append(pc.NotChecked, "The rules of firewall "+f+" were not evaluated: the flow has no address at one end.")
+			continue
+		}
+		// A stateful firewall decides on the first packet; the replies of an
+		// allowed connection are let through, so the forward flow is evaluated.
+		res := fwrules.Evaluate(e, fw, fwrules.Flow{Src: src, Dst: dst, Proto: p.Proto, Port: p.Port, Host: p.Host})
+		pc.Firewalls = append(pc.Firewalls, res)
+		k := Check{Side: "path", What: firewallKind(fw.Provider), Name: f, Direction: "forward", Detail: res.Summary, Provider: fw.Provider}
+		switch res.Verdict {
+		case fwrules.Allowed:
+			k.Result = Allowed
+		case fwrules.Blocked:
+			k.Result = Denied
+		default:
+			k.Result = Unknown
+		}
+		pc.Checks = append(pc.Checks, k)
 	}
 	if (from.Kind == KindCloud && from.Provider == model.ProviderAWS) || (to.Kind == KindCloud && to.Provider == model.ProviderAWS) {
 		pc.NotChecked = append(pc.NotChecked, "Network ACLs are checked on the source and destination subnets only, not on subnets the path crosses in between.")
 	}
 
+	// Order the checks the way the packet meets them: source, path, destination.
+	sideOrder := map[string]int{"source": 0, "path": 1, "destination": 2}
+	sort.SliceStable(pc.Checks, func(i, j int) bool { return sideOrder[pc.Checks[i].Side] < sideOrder[pc.Checks[j].Side] })
 	blocked, unknown := []Check{}, []Check{}
 	for _, k := range pc.Checks {
 		switch k.Result {
@@ -160,16 +214,37 @@ func CheckPorts(e *model.Estate, from, to Endpoint, p Port, r Result) PortCheck 
 		pc.Result = Denied
 		b := blocked[0]
 		pc.Summary = fmt.Sprintf("it is blocked by the %s %s at the %s (%s): %s", b.What, b.Name, b.Side, b.Direction, b.Detail)
+		if b.Side == "path" {
+			pc.Summary = fmt.Sprintf("it is blocked by the %s %s on the path: %s", b.What, b.Name, b.Detail)
+		}
 	case len(unknown) > 0:
 		pc.Result = Unknown
 		u := unknown[0]
 		pc.Summary = fmt.Sprintf("the %s %s at the %s (%s) could not be checked: %s", u.What, u.Name, u.Side, u.Direction, u.Detail)
+		if u.Side == "path" {
+			pc.Summary = fmt.Sprintf("what the %s %s does is not known: %s", u.What, u.Name, u.Detail)
+		}
 	case len(pc.Checks) == 0:
 		pc.Result = NotChecked
 		pc.Summary = "no security groups, network ACLs or network security groups were checked for " + p.String() + "."
 	default:
 		pc.Result = Allowed
-		pc.Summary = p.String() + " is allowed by the " + whatList(pc.Checks) + " at the ends."
+		var ends, path []Check
+		for _, k := range pc.Checks {
+			if k.Side == "path" {
+				path = append(path, k)
+			} else {
+				ends = append(ends, k)
+			}
+		}
+		switch {
+		case len(ends) == 0:
+			pc.Summary = p.String() + " is allowed by the " + whatList(path) + " on the path."
+		case len(path) == 0:
+			pc.Summary = p.String() + " is allowed by the " + whatList(ends) + " at the ends."
+		default:
+			pc.Summary = p.String() + " is allowed by the " + whatList(ends) + " at the ends and the " + whatList(path) + " on the path."
+		}
 	}
 	return pc
 }
@@ -768,4 +843,35 @@ func findPrefixList(e *model.Estate, id string) *model.PrefixList {
 		}
 	}
 	return nil
+}
+
+func firewallKind(provider string) string {
+	if provider == model.ProviderAzure {
+		return "Azure Firewall"
+	}
+	return "Network Firewall"
+}
+
+// firewallByName finds a firewall the path names, preferring the one a hop
+// refers to.
+func firewallByName(e *model.Estate, n string, r Result) *model.Firewall {
+	refs := map[string]bool{}
+	for _, path := range []Path{r.Forward, r.Return} {
+		for _, h := range path.Hops {
+			if h.Firewall == n {
+				refs[strings.ToLower(h.Ref)] = true
+			}
+		}
+	}
+	var byName *model.Firewall
+	for i := range e.Firewalls {
+		f := &e.Firewalls[i]
+		if refs[strings.ToLower(f.ID)] {
+			return f
+		}
+		if byName == nil && (name(f.Ref) == n || strings.EqualFold(f.ID, n)) {
+			byName = f
+		}
+	}
+	return byName
 }

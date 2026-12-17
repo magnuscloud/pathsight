@@ -35,11 +35,12 @@ var (
 		"aliases": true, "origins": true, "dnsDomains": true, "domainName": true}
 	// Keys whose values are sentences that may mention a name found elsewhere,
 	// such as "VNet vnet-dev is peered with hub VNet vnet-hub".
-	textKeys = map[string]bool{"reasons": true, "error": true, "lastError": true, "call": true}
+	textKeys = map[string]bool{"reasons": true, "error": true, "lastError": true, "call": true, "text": true}
 	// Keys whose values may be DNS names (record names, CNAME targets, aliases);
 	// a value that holds letters is treated as a name, an address is left to
 	// the address rules.
-	hostKeys = map[string]bool{"names": true, "values": true, "alias": true}
+	hostKeys = map[string]bool{"names": true, "values": true, "alias": true, "domains": true, "destination": true,
+		"zoneSuffixes": true, "legacySuffixes": true, "file": true}
 )
 
 type redactor struct {

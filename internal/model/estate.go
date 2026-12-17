@@ -458,6 +458,12 @@ type FirewallPolicySummary struct {
 	DomainDeny          []string `json:"domainDeny,omitempty"`
 	Capacity            int32    `json:"capacity,omitempty"`
 	Empty               bool     `json:"empty,omitempty"`
+	// Groups are the rule groups in evaluation order, with priorities; their
+	// rules are in Estate.FirewallRuleGroups when they could be read.
+	Groups []PolicyGroupRef `json:"groups,omitempty"`
+	// Variables are policy-wide IP sets, such as HOME_NET.
+	Variables map[string][]string `json:"variables,omitempty"`
+	UpdatedAt time.Time           `json:"updatedAt,omitempty"`
 }
 
 type Firewall struct {
@@ -671,6 +677,8 @@ type Estate struct {
 	LoadBalancers []LoadBalancer           `json:"loadBalancers,omitempty"`
 	CloudFront    []CloudFrontDistribution `json:"cloudFront,omitempty"`
 	Firewalls     []Firewall               `json:"firewalls,omitempty"`
+	// FirewallRuleGroups are the rules the firewalls' policies use.
+	FirewallRuleGroups []FirewallRuleGroup `json:"firewallRuleGroups,omitempty"`
 
 	ResolverEndpoints []ResolverEndpoint        `json:"resolverEndpoints,omitempty"`
 	ResolverRules     []ResolverRule            `json:"resolverRules,omitempty"`
@@ -683,6 +691,10 @@ type Estate struct {
 	NetworkACLs    []NetworkACL    `json:"networkAcls,omitempty"`
 
 	OnPrem []OnPremSite `json:"onPrem,omitempty"`
+
+	// Profile holds the optional client settings from the client file
+	// (stage names, requested firewall rules, DNS conventions).
+	Profile *Profile `json:"profile,omitempty"`
 }
 
 // NewEstate returns an empty estate stamped with the schema and provider.

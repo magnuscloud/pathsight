@@ -42,6 +42,7 @@
         "network-firewall:DescribeFirewall",
         "network-firewall:DescribeFirewallPolicy",
         "network-firewall:DescribeLoggingConfiguration",
+        "network-firewall:DescribeRuleGroup",
         "network-firewall:ListFirewalls",
         "ram:GetResourceShares",
         "ram:ListPrincipals",

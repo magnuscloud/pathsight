@@ -38,6 +38,7 @@ func absorb(est, f *model.Estate) {
 	est.LoadBalancers = append(est.LoadBalancers, f.LoadBalancers...)
 	est.CloudFront = append(est.CloudFront, f.CloudFront...)
 	est.Firewalls = append(est.Firewalls, f.Firewalls...)
+	est.FirewallRuleGroups = append(est.FirewallRuleGroups, f.FirewallRuleGroups...)
 	est.ResolverEndpoints = append(est.ResolverEndpoints, f.ResolverEndpoints...)
 	est.ResolverRules = append(est.ResolverRules, f.ResolverRules...)
 	est.RuleAssocs = append(est.RuleAssocs, f.RuleAssocs...)

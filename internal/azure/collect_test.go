@@ -38,14 +38,14 @@ func armFake(t *testing.T) *httptest.Server {
 			     "firewallPolicy":{"id":"/subscriptions/sub-2/resourceGroups/rg-pol/providers/Microsoft.Network/firewallPolicies/pol-hub"}}},
 			  {"id":"/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Network/azureFirewalls/fw-old","name":"fw-old","location":"westeurope",
 			   "properties":{"provisioningState":"Succeeded","sku":{"tier":"Standard"},"ipConfigurations":[],
-			     "networkRuleCollections":[{"name":"net-allow","properties":{"rules":[{"name":"secret-rule"}]}}],"applicationRuleCollections":[{"name":"web-allow"}]}},
+			     "networkRuleCollections":[{"name":"net-allow","properties":{"priority":100,"action":{"type":"Allow"},"rules":[{"name":"sql","protocols":["TCP"],"sourceAddresses":["10.1.0.0/16"],"destinationAddresses":["10.2.0.0/16"],"destinationPorts":["1433"]}]}}],"applicationRuleCollections":[{"name":"web-allow"}]}},
 			  {"id":"/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Network/azureFirewalls/fw-denied","name":"fw-denied","location":"westeurope",
 			   "properties":{"provisioningState":"Succeeded","firewallPolicy":{"id":"/subscriptions/sub-3/resourceGroups/rg/providers/Microsoft.Network/firewallPolicies/pol-locked"}}}
 			]}`))
 		case p == "/subscriptions/sub-2/resourceGroups/rg-pol/providers/Microsoft.Network/firewallPolicies/pol-hub":
 			w.Write([]byte(`{"name":"pol-hub","properties":{"ruleCollectionGroups":[]}}`))
 		case p == "/subscriptions/sub-2/resourceGroups/rg-pol/providers/Microsoft.Network/firewallPolicies/pol-hub/ruleCollectionGroups":
-			w.Write([]byte(`{"value":[{"name":"rcg-platform","properties":{"priority":200,"ruleCollections":[{"name":"hidden"}]}},{"name":"rcg-baseline","properties":{"priority":100}}]}`))
+			w.Write([]byte(`{"value":[{"name":"rcg-platform","properties":{"priority":200,"ruleCollections":[{"ruleCollectionType":"FirewallPolicyFilterRuleCollection","name":"web","priority":300,"action":{"type":"Allow"},"rules":[{"ruleType":"ApplicationRule","name":"updates","protocols":[{"protocolType":"Https","port":443}],"sourceAddresses":["10.1.0.0/16"],"targetFqdns":["*.example.org"]},{"ruleType":"NetworkRule","name":"dns","ipProtocols":["TCP","UDP"],"sourceAddresses":["*"],"destinationAddresses":["10.0.0.10"],"destinationPorts":["53"]}]},{"ruleCollectionType":"FirewallPolicyNatRuleCollection","name":"dnat","priority":100,"rules":[{"name":"inbound"}]}]}},{"name":"rcg-baseline","properties":{"priority":100}}]}`))
 		case strings.Contains(p, "/pol-locked"):
 			w.WriteHeader(403)
 			w.Write([]byte(`{"error":{"code":"AuthorizationFailed","message":"no read on policy"}}`))
@@ -105,7 +105,7 @@ func TestCollectVNetsPeeringsAndRoutes(t *testing.T) {
 	if hub.VPCID != e.VPCs[0].ID || hub.SKU != "Basic" || len(hub.Endpoints) != 1 || hub.Endpoints[0].IP != "10.1.0.4" || hub.Endpoints[0].AZ != "1,2" {
 		t.Errorf("hub firewall: %+v", hub)
 	}
-	// rule collection group names only, in priority order; no rules
+	// rule collection group names in priority order
 	if hub.Policy.Name != "pol-hub" || strings.Join(hub.Policy.StatefulRuleGroups, ",") != "rcg-baseline,rcg-platform" || hub.Policy.Empty {
 		t.Errorf("hub policy: %+v", hub.Policy)
 	}
@@ -115,9 +115,21 @@ func TestCollectVNetsPeeringsAndRoutes(t *testing.T) {
 	if den := e.Firewalls[2]; den.Policy.Name != "pol-locked" || len(den.Policy.StatefulRuleGroups) != 0 {
 		t.Errorf("denied policy keeps its name: %+v", den.Policy)
 	}
-	b, _ := json.Marshal(e)
-	if strings.Contains(string(b), "secret-rule") || strings.Contains(string(b), "hidden") {
-		t.Error("firewall rules must not be read into the estate")
+	// rules are read: one group per rule collection group (and per classic
+	// kind), NAT collections left out, one rule per network protocol
+	groups := map[string]model.FirewallRuleGroup{}
+	for _, g := range e.FirewallRuleGroups {
+		groups[g.Name] = g
+	}
+	if g := groups["rcg-platform"]; len(g.Rules) != 3 || g.Rules[0].Layer != "application" || g.Rules[0].Protocol != "tls" ||
+		g.Rules[0].Domains[0] != "*.example.org" || g.Rules[1].Protocol != "tcp" || g.Rules[2].Protocol != "udp" || g.Rules[1].Action != "allow" {
+		t.Errorf("policy rules: %+v", g)
+	}
+	if g := groups[old0name(e)+" network rules"]; len(g.Rules) != 1 || g.Rules[0].Ports[0].From != 1433 || g.Rules[0].Collection != "net-allow" {
+		t.Errorf("classic rules: %+v", groups)
+	}
+	if b, _ := json.Marshal(e); strings.Contains(string(b), "inbound") {
+		t.Error("NAT rules are not evaluated")
 	}
 
 	// the 403s on vnet-b's peerings and on the locked policy are denied skips, not passed
@@ -170,3 +182,5 @@ func TestCollectWithoutSignIn(t *testing.T) {
 		t.Errorf("skips: %+v", e.Skipped)
 	}
 }
+
+func old0name(e *model.Estate) string { return e.Firewalls[1].Name }

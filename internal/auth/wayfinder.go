@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/magnuscloud/pathsight/internal/model"
 )
 
 // Wayfinder client files (~/.wayfinder/clients/*.yaml) already say how an
@@ -50,6 +52,9 @@ type wfClient struct {
 		// pre-ticked, scanned and shown. Empty means every account the role can reach.
 		Accounts []string     `json:"accounts"`
 		OnPrem   []OnPremSite `json:"onprem"`
+		// Profile holds optional client conventions (stage labels, requested
+		// firewall rules, DNS naming); see profile.go.
+		Profile *wfProfile `json:"profile"`
 	} `json:"pathsight"`
 }
 
@@ -63,6 +68,8 @@ type WayfinderHints struct {
 	OnPrem   []OnPremSite
 	// Allowed is the account allowlist from the client files (empty: no limit).
 	Allowed []string
+	// Profile is the first client file's profile block, if any.
+	Profile *model.Profile
 }
 
 // Allows reports whether PathSight may use the account: always true without an allowlist.
@@ -134,6 +141,9 @@ func (h *WayfinderHints) add(c wfClient, file string) {
 		if a.ID != "" {
 			h.Accounts[a.ID] = a
 		}
+	}
+	if h.Profile == nil && c.PathSight.Profile != nil {
+		h.Profile = c.PathSight.Profile.toModel(file)
 	}
 	h.Regions = append(h.Regions, c.PathSight.Regions...)
 	h.OnPrem = append(h.OnPrem, c.PathSight.OnPrem...)

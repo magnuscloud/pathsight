@@ -118,7 +118,7 @@ func azureEstate(extra func(*model.Estate)) *model.Estate {
 		model.Subnet{Ref: azref(AzHub, AzRegion, gwSubnet, "GatewaySubnet"), VPCID: hubID, CIDR: "10.200.2.0/27"})
 	e.Firewalls = append(e.Firewalls, model.Firewall{Ref: azref(AzHub, AzRegion, fwID, "azfw-hub"), VPCID: hubID, Status: "Succeeded", SKU: "Standard",
 		Endpoints: []model.FirewallEndpoint{{AZ: "1,2,3", SubnetID: fwSubnet, EndpointID: fwID + "/azureFirewallIpConfigurations/ipconfig", Status: "Succeeded", IP: AzFirewallIP}},
-		Policy:    model.FirewallPolicySummary{Name: "fwpolicy-hub", StatefulRuleGroups: []string{"allow-web", "deny-all"}}})
+		Policy:    model.FirewallPolicySummary{Name: "fwpolicy-hub", StatefulRuleGroups: []string{"deny-admin", "allow-web"}}})
 
 	// On-prem, from the client file: the same HQ and data centre as the AWS demo.
 	e.OnPrem = append(e.OnPrem,
@@ -180,6 +180,7 @@ func azureEstate(extra func(*model.Estate)) *model.Estate {
 
 	azureDNS(e, hubID, prodID, devID, appsID)
 	azureWorkloads(e)
+	azureFirewallRules(e)
 	if extra != nil {
 		extra(e)
 	}

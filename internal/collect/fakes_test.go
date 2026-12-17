@@ -162,6 +162,10 @@ func (emptyNFW) DescribeFirewallPolicy(context.Context, *networkfirewall.Describ
 	return &networkfirewall.DescribeFirewallPolicyOutput{}, nil
 }
 
+func (emptyNFW) DescribeRuleGroup(context.Context, *networkfirewall.DescribeRuleGroupInput, ...func(*networkfirewall.Options)) (*networkfirewall.DescribeRuleGroupOutput, error) {
+	return &networkfirewall.DescribeRuleGroupOutput{}, nil
+}
+
 func (emptyNFW) DescribeLoggingConfiguration(context.Context, *networkfirewall.DescribeLoggingConfigurationInput, ...func(*networkfirewall.Options)) (*networkfirewall.DescribeLoggingConfigurationOutput, error) {
 	return &networkfirewall.DescribeLoggingConfigurationOutput{}, nil
 }

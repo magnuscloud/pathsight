@@ -43,6 +43,9 @@ func Combine(a, b *Estate) *Estate {
 	}
 	out.Regions = uniqSorted(out.Regions)
 	out.OnPrem = mergeSites(out.OnPrem)
+	if out.Profile == nil {
+		out.Profile = b.Profile // one client file's settings; the first wins
+	}
 	return &out
 }
 
