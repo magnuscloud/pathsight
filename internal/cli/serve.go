@@ -16,12 +16,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/magnuscloud/pathsight/internal/api"
+	"github.com/magnuscloud/pathsight/internal/appctl"
 	"github.com/magnuscloud/pathsight/internal/auth"
 	"github.com/magnuscloud/pathsight/internal/demo"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/runscan"
 	"github.com/magnuscloud/pathsight/internal/setup"
 	"github.com/magnuscloud/pathsight/internal/snapshot"
+	"github.com/magnuscloud/pathsight/internal/version"
 	"github.com/magnuscloud/pathsight/web"
 )
 
@@ -215,6 +217,11 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Quit and Update in the UI (see package appctl). serve only ever
+	// listens on loopback (checked above).
+	ctrl := appctl.FromEnv(version.Build(), true)
+	srv.App = ctrl.Handler()
+	go ctrl.CheckEvery(ctx, 8*time.Second, 6*time.Hour)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -237,12 +244,33 @@ func serve(cmd *cobra.Command, addr string, useDemo, noOpen, verbose, redactAll 
 			return err
 		}
 	case <-ctx.Done():
-		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		return hs.Shutdown(sctx)
+		return shutdown(hs)
+	case code := <-ctrl.Exit():
+		// Quit (0) or Update (RestartCode): stop serving, then exit with the
+		// code the pathsight.cjs launcher reads.
+		if code == 0 {
+			fmt.Fprintln(out, "PathSight is quitting.")
+			return shutdown(hs)
+		}
+		fmt.Fprintln(os.Stderr, "PathSight is restarting to finish the update.")
+		_ = shutdown(hs)
+		cmd.SilenceErrors = true
+		cmd.Root().SilenceErrors = true
+		return &ExitError{Code: code}
 	}
 	return nil
 }
+
+func shutdown(hs *http.Server) error {
+	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return hs.Shutdown(sctx)
+}
+
+// ExitError ends the program with Code (see cmd/pathsight).
+type ExitError struct{ Code int }
+
+func (e *ExitError) Error() string { return fmt.Sprintf("exit code %d", e.Code) }
 
 // demoBanner is the line printed when a demo estate is served. The demo never
 // calls a cloud, so it names the cloud that the chosen demo stands in for.

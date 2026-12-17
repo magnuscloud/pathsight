@@ -1,6 +1,6 @@
 # PathSight – Network & DNS Intelligence
 
-PathSight maps how traffic and DNS queries flow between the accounts of an AWS hub-and-spoke estate, Azure subscriptions and on-prem. It is **strictly read-only**: it only makes `Describe`, `List`, `Get` and `Search` calls, its local API rejects everything but `GET`, and it never sends a packet. Paths are *calculated* from saved configuration.
+PathSight maps how traffic and DNS queries flow between the accounts of an AWS hub-and-spoke estate, Azure subscriptions and on-prem. It is **strictly read-only**: it only makes `Describe`, `List`, `Get` and `Search` calls, its local API rejects everything but `GET` (apart from Connect, Quit and Update, which only change PathSight's own files on this computer), and it never sends a packet. Paths are *calculated* from saved configuration.
 
 It is a sibling of [Wayfinder](https://github.com/magnuscloud/wayfinder) and [Kurix](https://github.com/magnuscloud/kurix): local-first, a Go engine with a React UI embedded via `go:embed`, a `pathsight.cjs` launcher, AWS SSO device flow, isolated per-user config, a demo estate and tests that never call AWS.
 
@@ -15,6 +15,70 @@ make build && ./bin/pathsight demo
 ```
 
 The demo is a Contoso-style estate with deliberate flaws (single-location Direct Connect LAG, a BGP session that is down, a firewall endpoint missing in one AZ, appliance mode off, a spoke without the on-prem DNS rule, overlapping CIDRs, a leaky TGW propagation, an account that could not be read).
+
+## Start in the background, Update and Quit
+
+### Run it in the background
+
+```sh
+node pathsight.cjs ui --background   # starts PathSight with no window and returns; -b for short
+node pathsight.cjs stop              # stops it (add --port if you started it on another port)
+```
+
+Run these from the PathSight folder (your git clone). The flags you use with `ui` work here too, for example `node pathsight.cjs ui --background --demo` or `--redact`.
+
+In the background PathSight keeps running after you close the terminal, and writes its log to `state/ui.log` in PathSight's folder (`~/.pathsight`, or `PATHSIGHT_HOME`). Running `ui` again while it runs just opens the browser; if the code has changed since, or you asked for `--demo` or `--redact` and the running one wasn't started that way, it restarts PathSight in its place.
+
+**Windows (PowerShell).** From the PathSight folder:
+
+```powershell
+cd "C:\path\to\pathsight"
+node pathsight.cjs ui --background
+# later
+node pathsight.cjs stop
+```
+
+The log is `$env:USERPROFILE\.pathsight\state\ui.log` (`Get-Content $env:USERPROFILE\.pathsight\state\ui.log -Tail 30` shows the end). To get a Desktop icon that starts PathSight in the background with no terminal window left open, run this once from the PathSight folder:
+
+```powershell
+$repo = (Get-Location).Path
+$lnk  = Join-Path ([Environment]::GetFolderPath("Desktop")) "PathSight.lnk"
+$sh   = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+$sh.TargetPath       = (Get-Command node).Source
+$sh.Arguments        = 'pathsight.cjs ui --background'
+$sh.WindowStyle      = 7
+$sh.WorkingDirectory = $repo
+$sh.Description      = "PathSight - Network & DNS Intelligence"
+$sh.Save()
+```
+
+Double-click it: PathSight starts in the background and the browser opens at http://127.0.0.1:9200. Double-click again later and it just opens the browser. Keep the folder where it is (move it and you re-run the snippet); re-running the snippet overwrites the old shortcut. For the demo estate use `'pathsight.cjs ui --background --demo'`.
+
+**macOS and Linux.**
+
+```sh
+cd /path/to/pathsight
+node pathsight.cjs ui --background
+node pathsight.cjs stop
+tail -n 30 ~/.pathsight/state/ui.log   # the log
+```
+
+To start it when you log in, add `cd /path/to/pathsight && node pathsight.cjs ui --background --no-browser` to a login item (macOS) or your desktop's autostart (Linux).
+
+### Update and Quit in the UI
+
+The version shows at the top left, beside the name, as `v0.1.0`; hover it to see the commit. The top right has two buttons:
+
+- **Update** checks `main` on GitHub for a newer PathSight, lists what changed, and on **Update and restart** pulls it (fast-forward only), rebuilds and restarts. The page reloads by itself. If the build fails, your clone goes back to where it was and PathSight keeps running the old version. It shows **Update (N new)** when it finds new commits; it checks a few seconds after start and then every 6 hours.
+- **Quit** stops PathSight on this computer. Your sign-ins, settings and saved scans stay. Start it again with `node pathsight.cjs ui --background` or your shortcut.
+
+Update works only when PathSight was started with `node pathsight.cjs ui` (in the background or not) from a git clone on branch `main` with no uncommitted changes to tracked files; otherwise the button explains what is in the way and changes nothing. It needs `git`, Go and Node on your PATH, and uses your normal git sign-in without asking for a password. Started any other way (for example `./bin/pathsight serve`), Quit still works and Update says how to update by hand: `git pull`, then start it again.
+
+Both buttons only answer PathSight's own page on this computer: a request from another website, another port, or without PathSight's own header is refused, and Quit and Update also need the confirmation that only their dialogs send (`node pathsight.cjs stop` sends it for you).
+
+### Version
+
+`node pathsight.cjs --version` (or `version`) prints the version with the commit it was built from, for example `pathsight 0.1.0+9c2be7d`. The number is kept by hand in `internal/version/version.go`. Raise it with every change pushed to `main`: the third number for fixes, the second for features, and end the commit subject with it in brackets, like `Add region picker (0.2.0)`.
 
 ## Scan a real estate
 
@@ -140,6 +204,7 @@ internal/resolve     the DNS resolver (DNS Explorer)
 internal/hybrid      the hybrid connectivity view
 internal/snapshot    saved scans
 internal/api         read-only HTTP API + embedded UI
+internal/appctl      Quit and Update for the running PathSight (git fast-forward, rebuild, restart)
 internal/cli         cobra commands
 web/                 React + Vite + TypeScript UI
 ```

@@ -15,6 +15,8 @@ import FirewallInsights from "./pages/FirewallInsights";
 import DNSDomains from "./pages/DNSDomains";
 import { useRedact } from "./lib/redact";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { AppControls } from "./components/AppControls";
+import { versionLabel } from "./lib/app";
 
 const groups = [
   {
@@ -65,7 +67,14 @@ export default function App() {
     <div className="shell">
       <nav className="side" aria-label="Main">
         <div className="brand">
-          <strong>PathSight</strong>
+          <strong>
+            PathSight
+            {info.data && (
+              <em className="brand-version" title={info.data.commit && info.data.commit !== "none" ? `Commit ${info.data.commit}` : undefined}>
+                {versionLabel(info.data.version)}
+              </em>
+            )}
+          </strong>
           <span>Network &amp; DNS Intelligence</span>
         </div>
         {groups.map((g) => (
@@ -84,9 +93,13 @@ export default function App() {
           </label>
           <span className="pill">read-only</span>
           {info.data?.demo && <span className="pill demo">demo estate</span>}
-          {info.data && <small>v{info.data.version}</small>}
         </div>
       </nav>
+      <div className="content">
+      {/* Update and Quit, at the top right of every screen. */}
+      <header className="topbar no-print">
+        <AppControls />
+      </header>
       <main>
         <ErrorBoundary key={location.pathname}>
         <Routes>
@@ -107,6 +120,7 @@ export default function App() {
         </Routes>
         </ErrorBoundary>
       </main>
+      </div>
     </div>
   );
 }

@@ -440,3 +440,43 @@ func TestTraceToName(t *testing.T) {
 		t.Errorf("name from a site: %d %s", code, body)
 	}
 }
+
+// Quit and Update (package appctl) take POSTs too, with the same guards, and
+// only under /api/v1/app/.
+func TestAppAPIGuards(t *testing.T) {
+	srv := New(demoSource{demo.Estate()}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), true)
+	var hits int
+	srv.App = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	h := srv.Handler()
+	const p = "/api/v1/app/quit"
+	if w := post(h, p, nil); w.Code != http.StatusForbidden {
+		t.Errorf("no X-PathSight header: %d, want 403", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Sec-Fetch-Site": "cross-site"}); w.Code != http.StatusForbidden {
+		t.Errorf("cross-site: %d, want 403", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Sec-Fetch-Site": "same-site"}); w.Code != http.StatusForbidden {
+		t.Errorf("same-site (another port): %d, want 403", w.Code)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
+		t.Errorf("cross-origin: %d, want 403", w.Code)
+	}
+	if hits != 0 {
+		t.Fatalf("a refused request reached the app handler %d times", hits)
+	}
+	if w := post(h, p, map[string]string{"X-PathSight": "1", "Origin": "http://127.0.0.1:9200", "Sec-Fetch-Site": "same-origin"}); w.Code != 200 {
+		t.Errorf("same-origin UI call: %d, want 200", w.Code)
+	}
+	if w := do(h, "GET", "/api/v1/app", "127.0.0.1:9200"); w.Code != 200 {
+		t.Errorf("GET status: %d, want 200", w.Code)
+	}
+	if w := do(h, "GET", "/api/v1/app", "evil.example:9200"); w.Code != http.StatusForbidden {
+		t.Errorf("GET status at a foreign Host: %d, want 403", w.Code)
+	}
+	if w := post(h, "/api/v1/estate", map[string]string{"X-PathSight": "1"}); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST outside the app and setup APIs: %d, want 405", w.Code)
+	}
+}

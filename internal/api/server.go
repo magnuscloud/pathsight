@@ -55,7 +55,14 @@ type Server struct {
 	// roles, scan). It is the only thing that accepts POST, and only from this
 	// machine's own UI: see guardSetup.
 	Setup http.Handler
+	// App serves Quit and Update for this PathSight itself (package appctl)
+	// at /api/v1/app. Its POSTs stop or update PathSight on this computer,
+	// never anything in a cloud, and are guarded like Setup.
+	App http.Handler
 }
+
+// AppPrefix is where App is mounted.
+const AppPrefix = "/api/v1/app"
 
 // New returns a server. ui may be nil when the UI is not built.
 func New(src Source, ui fs.FS, log *slog.Logger, demo bool) *Server {
@@ -99,6 +106,10 @@ func (s *Server) Handler() http.Handler {
 	if s.Setup != nil {
 		mux.Handle(setup.Prefix, s.guardSetup(s.Setup))
 	}
+	if s.App != nil {
+		mux.Handle(AppPrefix, s.guardSetup(s.App))
+		mux.Handle(AppPrefix+"/", s.guardSetup(s.App))
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, errors.New("unknown API endpoint"))
 	})
@@ -108,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"name": "PathSight – Network & DNS Intelligence", "version": version.Version, "commit": version.Commit,
+		"name": "PathSight – Network & DNS Intelligence", "version": version.Build(), "commit": version.Commit,
 		"readOnly": true, "demo": s.demo, "redact": s.Redact,
 	})
 }
@@ -224,6 +235,10 @@ func (s *Server) readOnly(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if r.Method == http.MethodPost && s.App != nil && strings.HasPrefix(r.URL.Path, AppPrefix+"/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeError(w, http.StatusMethodNotAllowed, errors.New("PathSight is read-only"))
@@ -233,14 +248,22 @@ func (s *Server) readOnly(next http.Handler) http.Handler {
 	})
 }
 
-// guardSetup protects the one writing API. A web page on another site must not
-// be able to make the browser sign in, change roles or start a scan: besides
-// the loopback Host check, a POST needs the X-PathSight header (which a
-// cross-site form cannot set and a cross-origin fetch needs a preflight for)
-// and, when the browser sends an Origin, it must be this server's own.
+// guardSetup protects the writing APIs (Connect AWS and Azure, and Quit and
+// Update). A web page on another site must not be able to make the browser
+// sign in, change roles, start a scan, stop or update PathSight: besides the
+// loopback Host check, a POST needs the X-PathSight header (which a
+// cross-site form cannot set and a cross-origin fetch needs a preflight for),
+// a request the browser marks as coming from another site is refused, and,
+// when the browser sends an Origin, it must be this server's own.
 func (s *Server) guardSetup(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
+			switch strings.ToLower(r.Header.Get("Sec-Fetch-Site")) {
+			case "", "same-origin", "none":
+			default: // same-site (another port or subdomain) or cross-site
+				writeError(w, http.StatusForbidden, errors.New("cross-site request refused"))
+				return
+			}
 			if r.Header.Get("X-PathSight") != "1" {
 				writeError(w, http.StatusForbidden, errors.New("missing X-PathSight header"))
 				return

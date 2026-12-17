@@ -1,19 +1,25 @@
 #!/usr/bin/env node
 /*
- * PathSight launcher: Network & DNS Intelligence for AWS.
+ * PathSight launcher: Network & DNS Intelligence for AWS and Azure.
  *
  * One file, no npm packages. Needs Node.js 18 or later.
  *
- *   node pathsight.cjs ui [--port 9200] [--no-browser] [--demo] [--redact] [--verbose]
- *   node pathsight.cjs build [--force]
+ *   node pathsight.cjs ui [--background] [--port 9200] [--no-browser] [--demo] [--redact] [--verbose]
+ *   node pathsight.cjs stop [--port 9200]
+ *   node pathsight.cjs build [--force] [--out <file>]
  *   node pathsight.cjs <pathsight command> [flags]   e.g. login, scan, scans
- *   node pathsight.cjs version
+ *   node pathsight.cjs version (or --version)
  *
  * The engine is a Go binary (bin/pathsight, with the web UI embedded). This
  * launcher builds it when it is missing or older than the source, then runs
  * it. Building needs Go 1.24+ and npm the first time and after `git pull`.
  *
- * PathSight is read-only: it never changes anything in your AWS accounts.
+ * `ui --background` keeps PathSight running after the terminal closes; `stop`
+ * (or Quit in the UI) ends it. Update in the UI fast-forwards this git clone
+ * to main, builds bin/pathsight-next and asks this launcher to start it.
+ *
+ * PathSight is read-only: it never changes anything in your AWS accounts or
+ * Azure subscriptions.
  */
 
 "use strict";
@@ -22,26 +28,39 @@ const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
 const http = require("node:http");
+const os = require("node:os");
 const childProcess = require("node:child_process");
 
 const ROOT = __dirname;
 const IS_WINDOWS = process.platform === "win32";
-const BINARY = path.join(ROOT, "bin", IS_WINDOWS ? "pathsight.exe" : "pathsight");
-const DEFAULT_PORT = 9200; // Wayfinder uses 9000 and PathSight 9100; all can run side by side.
+const EXE = IS_WINDOWS ? ".exe" : "";
+const BINARY = path.join(ROOT, "bin", "pathsight" + EXE);
+// An update builds the new engine here; the launcher moves it over BINARY
+// when the engine exits with RESTART_CODE (see internal/appctl).
+const NEXT_BINARY = path.join(ROOT, "bin", "pathsight-next" + EXE);
+// Where the running engine goes while the new one takes its place: Windows
+// can rename a running .exe but not overwrite or delete it.
+const OLD_BINARY = path.join(ROOT, "bin", "pathsight-old" + EXE);
+const BUILD_BINARY = path.join(ROOT, "bin", "pathsight-build" + EXE);
+const RESTART_CODE = 75;
+const DEFAULT_PORT = 9200; // Wayfinder uses 9000 and K-Vista 9100; all can run side by side.
 
-const USAGE = `PathSight: Network & DNS Intelligence for AWS (read-only).
+const USAGE = `PathSight: Network & DNS Intelligence for AWS and Azure (read-only).
 
 Usage:
   node pathsight.cjs <command> [arguments]
 
 Commands:
-  ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]
+  ui [--background] [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]
                          Start the web UI on 127.0.0.1 and open it in your browser
+                         --background keeps it running after you close this window
                          --demo uses a built-in hub-and-spoke estate (no AWS needed)
                          --redact hides account IDs, ARNs, IPs, CIDRs and names
+  stop [--port ${DEFAULT_PORT}]     Stop the PathSight UI (also: Quit in the UI)
   diagnostics [--redact] [--demo]
                          Compact report of the last scan and every skipped call
-  build [--force]        Build bin/pathsight (UI + engine); runs automatically when needed
+  build [--force] [--out <file>]
+                         Build bin/pathsight (UI + engine); runs automatically when needed
   login --start-url <url> --region <region>
                          Sign in to AWS IAM Identity Center in your browser
   sts                    Sign in with pasted temporary credentials instead
@@ -51,7 +70,7 @@ Commands:
                          Read every account and region into a saved snapshot
   scans                  Saved snapshots
   status | logout        Sign-in state; remove the cached sign-in
-  version                Print the version
+  version, --version     Print the version (also shown at the top left of the UI)
 
 PathSight reads Wayfinder client files (~/.wayfinder/clients/*.yaml) for the
 SSO portal, roles, regions, hub/spoke overrides and on-prem CIDRs and DNS servers.
@@ -125,12 +144,64 @@ function run(cmd, args, cwd, extraEnv = {}) {
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed (exit ${r.status})`);
 }
 
-function gitDescribe() {
-  const r = childProcess.spawnSync("git", ["describe", "--tags", "--always", "--dirty"], { cwd: ROOT, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "dev";
+/**
+ * The commit this copy is on, for the build's version ("0.5.0+029325f"):
+ * the short hash, with "-dirty" when tracked files have changed since.
+ */
+function gitCommit() {
+  const git = (args) => childProcess.spawnSync("git", args, { cwd: ROOT, encoding: "utf8", windowsHide: true });
+  const r = git(["rev-parse", "--short", "HEAD"]);
+  if (r.status !== 0) return "none";
+  const st = git(["status", "--porcelain", "--untracked-files=no"]);
+  return r.stdout.trim() + (st.status === 0 && st.stdout.trim() ? "-dirty" : "");
 }
 
-function build(log) {
+/** True when web/node_modules is missing or older than package-lock.json (e.g. after an update). */
+function needsNpmCi(web) {
+  let installed;
+  try { installed = fs.statSync(path.join(web, "node_modules", ".package-lock.json")).mtimeMs; } catch { return true; }
+  try { return fs.statSync(path.join(web, "package-lock.json")).mtimeMs > installed; } catch { return false; }
+}
+
+/**
+ * Puts the file src in place of binary. The running engine is renamed out of
+ * the way first (old), which Windows allows for a running .exe, then removed
+ * when it can be. If src can't be moved, the old binary goes back.
+ */
+function replaceBinary(src, binary = BINARY, old = OLD_BINARY) {
+  try { fs.rmSync(old, { force: true }); } catch { /* still running: another name below */ }
+  let aside = "";
+  if (fs.existsSync(binary)) {
+    // An old copy that could not be removed keeps its place; use another name.
+    aside = fs.existsSync(old) ? `${old}.${Date.now()}` : old;
+    fs.renameSync(binary, aside);
+  }
+  try {
+    fs.renameSync(src, binary);
+  } catch (e) {
+    if (aside) { try { fs.renameSync(aside, binary); } catch { /* leave it aside */ } }
+    throw e;
+  }
+  if (aside) { try { fs.rmSync(aside, { force: true }); } catch { /* still running: removed on the next start */ } }
+}
+
+/** Removes binaries left by an earlier update or build. */
+function cleanBinaries(dir = path.join(ROOT, "bin")) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const n of names) {
+    if (/^pathsight-(old|next|build)(\.exe)?(\.\d+)?$/.test(n)) {
+      try { fs.rmSync(path.join(dir, n), { force: true }); } catch { /* in use */ }
+    }
+  }
+}
+
+/**
+ * Builds the UI and the engine. With out, the engine goes to that file (an
+ * update builds bin/pathsight-next while the old engine keeps running);
+ * otherwise it replaces bin/pathsight, even while that is running.
+ */
+function build(log, out) {
   const missing = ["go", "npm"].filter((t) => !have(t));
   if (missing.length) {
     throw new Error(`Building PathSight needs ${missing.join(" and ")} on your PATH.\n` +
@@ -138,41 +209,83 @@ function build(log) {
       "  Node/npm: https://nodejs.org/ (18 or later)");
   }
   const web = path.join(ROOT, "web");
-  if (!fs.existsSync(path.join(web, "node_modules"))) {
-    log("Installing UI dependencies (first run only)...\n");
+  if (needsNpmCi(web)) {
+    log("Installing UI dependencies...\n");
     run("npm", ["ci", "--no-audit", "--no-fund", "--no-update-notifier"], web);
   }
   log("Building the web UI...\n");
   run("npm", ["run", "--silent", "--no-update-notifier", "build"], web);
   log("Building the engine...\n");
   const pkg = "github.com/magnuscloud/pathsight/internal/version";
-  const ldflags = `-s -w -X ${pkg}.Version=${gitDescribe()} -X ${pkg}.Date=${new Date().toISOString()}`;
-  run("go", ["build", "-trimpath", "-ldflags", ldflags, "-o", BINARY, "./cmd/pathsight"], ROOT, { CGO_ENABLED: "0" });
-  log(`Built ${path.relative(ROOT, BINARY)}\n`);
+  // The version itself is in internal/version/version.go; the build adds the commit.
+  const ldflags = `-s -w -X ${pkg}.Commit=${gitCommit()} -X ${pkg}.Date=${new Date().toISOString()}`;
+  const target = out ? path.resolve(out) : BUILD_BINARY;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  run("go", ["build", "-trimpath", "-ldflags", ldflags, "-o", target, "./cmd/pathsight"], ROOT, { CGO_ENABLED: "0" });
+  if (!out) replaceBinary(BUILD_BINARY);
+  log(`Built ${path.relative(ROOT, out ? target : BINARY)}\n`);
 }
 
 function ensureBuilt(log, force = false) {
   if (force || needsBuild()) build(log);
 }
 
+/** The version bin/pathsight reports, or "" when it doesn't run. */
+function binaryVersion(binary = BINARY) {
+  const r = childProcess.spawnSync(binary, ["version"], { encoding: "utf8", windowsHide: true, timeout: 30000 });
+  const m = /^pathsight (\S+)/m.exec(String(r.stdout || ""));
+  return m ? m[1] : "";
+}
+
+/** Parses `build` arguments. */
+function parseBuildArgs(args) {
+  const out = { force: false, out: "" };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--force") out.force = true;
+    else if (a === "--out") {
+      if (i + 1 >= args.length) return { error: "--out needs a file" };
+      out.out = args[++i];
+    } else if (a.startsWith("--out=")) out.out = a.slice(6);
+    else return { error: `unknown option ${a}` };
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // UI
 // ---------------------------------------------------------------------------
 
-/** Parses `ui` arguments. Returns { port, browser, passthrough } or { error }. */
+/** Parses `ui` arguments. Returns { port, browser, background, passthrough } or { error }. */
 function parseUiArgs(args) {
-  const out = { port: DEFAULT_PORT, browser: true, verbose: false, passthrough: [] };
+  const out = { port: DEFAULT_PORT, portSet: false, browser: true, verbose: false, background: false, detached: false, passthrough: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--help" || a === "-h") return { help: true };
     else if (a === "--no-browser" || a === "--no-open") out.browser = false;
-    else if (a === "--port") out.port = Number(args[++i]);
-    else if (a.startsWith("--port=")) out.port = Number(a.slice(7));
+    else if (a === "--port") { out.port = Number(args[++i]); out.portSet = true; }
+    else if (a.startsWith("--port=")) { out.port = Number(a.slice(7)); out.portSet = true; }
+    else if (a === "--background" || a === "-b") out.background = true;
+    else if (a === "--detached") out.detached = true; // the background process itself
     else if (a === "--demo" || a === "--redact") out.passthrough.push(a);
     else if (a === "--verbose" || a === "-v") out.verbose = true;
     else return { error: `unknown option ${a}` };
   }
   if (!Number.isInteger(out.port) || out.port < 1 || out.port > 65535) return { error: "--port must be between 1 and 65535" };
+  return out;
+}
+
+/** Parses `stop` arguments. */
+function parseStopArgs(args) {
+  const out = { port: 0 };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--help" || a === "-h") return { help: true };
+    if (a === "--port") out.port = Number(args[++i]);
+    else if (a.startsWith("--port=")) out.port = Number(a.slice(7));
+    else return { error: `unknown option ${a}` };
+    if (!Number.isInteger(out.port) || out.port < 1 || out.port > 65535) return { error: "--port must be between 1 and 65535" };
+  }
   return out;
 }
 
@@ -226,31 +339,298 @@ function openBrowser(url) {
   child.unref();
 }
 
+// ---------------------------------------------------------------------------
+// Running PathSight: foreground, background, stop, and restarts after Update
+//
+// The launcher starts the engine and watches it. The engine exits with code 0
+// when Quit is pressed (the launcher then ends too), or with RESTART_CODE
+// once Update has built bin/pathsight-next (the launcher moves it into place
+// and starts it). `ui --background` runs this launcher as its own hidden
+// process, with its output in <PathSight home>/state/ui.log, so it keeps
+// running after the terminal closes. `stop` asks the engine to quit.
+// ---------------------------------------------------------------------------
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** PathSight's home folder, found the same way as auth.DefaultHome. */
+function appHome(env = process.env, home = os.homedir()) {
+  return env.PATHSIGHT_HOME || path.join(home, ".pathsight");
+}
+
+const stateDir = (home = appHome()) => path.join(home, "state");
+const lockFile = (home) => path.join(stateDir(home), "ui.json");
+const logFile = (home) => path.join(stateDir(home), "ui.log");
+
+function readLock(home = appHome()) {
+  try {
+    const l = JSON.parse(fs.readFileSync(lockFile(home), "utf8"));
+    return l && Number.isInteger(l.port) && Number.isInteger(l.supervisor) ? l : null;
+  } catch { return null; }
+}
+
+function writeLock(home, lock) {
+  try {
+    fs.mkdirSync(stateDir(home), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(lockFile(home), JSON.stringify(lock));
+  } catch { /* the lock only helps `stop` find the port */ }
+}
+
+function dropLock(home, supervisor = process.pid) {
+  const l = readLock(home);
+  if (l && l.supervisor === supervisor) { try { fs.unlinkSync(lockFile(home)); } catch { /* gone */ } }
+}
+
+/** One JSON request to a PathSight on 127.0.0.1. Resolves { status, body } or null. */
+function request(port, method, p, timeoutMs = 5000, body = {}) {
+  return new Promise((resolve) => {
+    const payload = method === "POST" ? JSON.stringify(body) : "";
+    const headers = { Host: `127.0.0.1:${port}`, Accept: "application/json" };
+    // The engine accepts writes to /api/v1/app only with these (see internal/appctl).
+    if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "X-PathSight": "1", "Content-Length": Buffer.byteLength(payload) });
+    const req = http.request({ host: "127.0.0.1", port, method, path: p, headers, timeout: timeoutMs }, (res) => {
+      let b = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { b += c; if (b.length > 1 << 20) req.destroy(); });
+      res.on("end", () => { let body = null; try { body = JSON.parse(b); } catch { /* not JSON */ } resolve({ status: res.statusCode, body }); });
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+    req.end(payload);
+  });
+}
+
+/**
+ * What answers on the port: the engine's status ({ app: "pathsight", pid,
+ * supervisor, instance, version, ... }), { old: true } for a PathSight from
+ * before Quit and Update, { other: true } for something else, or null.
+ */
+async function identify(port) {
+  const r = await request(port, "GET", "/api/v1/app", 3000);
+  if (!r) return null;
+  if (r.status === 200 && r.body && r.body.app === "pathsight") return r.body;
+  const info = await request(port, "GET", "/api/v1/info", 3000);
+  if (info && info.body && typeof info.body.name === "string" && info.body.name.startsWith("PathSight")) return { old: true };
+  return { other: true };
+}
+
+async function waitGone(port, ms) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (!(await request(port, "GET", "/healthz", 1000))) return true;
+    await sleep(200);
+  }
+  return false;
+}
+
+/** Asks a running PathSight to quit; ends its processes if it doesn't. */
+async function stopRunning(port, id, kill = process.kill) {
+  // Quit needs { confirm: true }; `stop` is the person's own confirmation.
+  await request(port, "POST", "/api/v1/app/quit", 5000, { confirm: true });
+  if (await waitGone(port, 15000)) return true;
+  for (const pid of [id.supervisor, id.pid]) {
+    if (Number.isInteger(pid) && pid > 0) { try { kill(pid, "SIGTERM"); } catch { /* gone */ } }
+  }
+  return waitGone(port, 5000);
+}
+
+const STOP_HINT = "Stop it with Quit in the UI, or: node pathsight.cjs stop\n";
+
+/**
+ * Before starting: if PathSight already runs on the port, open it (same
+ * version) or stop it to start the new one. Returns an exit code when
+ * nothing more is to be done, or undefined to go on and start.
+ */
+async function takeOverPort(opts, version, log, err, open) {
+  const url = `http://127.0.0.1:${opts.port}/`;
+  const id = await identify(opts.port);
+  if (!id) {
+    if (!(await portFree(opts.port))) { err(`Port ${opts.port} is in use. Pick another with --port, e.g. node pathsight.cjs ui --port ${opts.port + 1}\n`); return 1; }
+    return undefined;
+  }
+  if (id.other) { err(`Port ${opts.port} is in use by another program. Pick another with --port, e.g. node pathsight.cjs ui --port ${opts.port + 1}\n`); return 1; }
+  if (id.old) { err(`An older PathSight is already running on port ${opts.port}. Close its terminal window (or press Ctrl+C there), then run this again.\n`); return 1; }
+  if (version && id.version === version && (await sameMode(opts.port, opts))) {
+    log(`PathSight ${version} is already running${id.background ? " in the background" : ""}:\n\n  ${url}\n\n`);
+    if (opts.browser) { open(url); log("Opened it in your browser.\n"); }
+    log(STOP_HINT);
+    return 0;
+  }
+  log(`PathSight ${id.version || ""} is running on port ${opts.port}; starting ${version || "this build"}${opts.passthrough.length ? ` (${opts.passthrough.join(" ")})` : ""} in its place.\n`);
+  if (!(await stopRunning(opts.port, id))) { err(`Could not stop the PathSight on port ${opts.port}. Stop it with node pathsight.cjs stop, then try again.\n`); return 1; }
+  return undefined;
+}
+
+/** Whether the PathSight on the port runs with the same --demo and --redact as asked for now. */
+async function sameMode(port, opts) {
+  const info = await request(port, "GET", "/api/v1/info", 3000);
+  if (!info || !info.body) return false;
+  return !!info.body.demo === opts.passthrough.includes("--demo") && !!info.body.redact === opts.passthrough.includes("--redact");
+}
+
+function tailFile(file, lines = 15) {
+  try { return fs.readFileSync(file, "utf8").trim().split(/\r?\n/).slice(-lines).join("\n"); } catch { return ""; }
+}
+
+/** The engine's arguments: serve, with --demo and --redact passed on. The launcher opens the browser itself. */
+function engineArgs(opts) {
+  return ["serve", ...opts.passthrough, "--no-open", "--addr", `127.0.0.1:${opts.port}`, ...(opts.verbose ? ["--verbose"] : [])];
+}
+
+/** Arguments that start this launcher again as the background process. */
+function detachedArgs(opts) {
+  return [__filename, "ui", "--detached", "--no-browser", "--port", String(opts.port), ...opts.passthrough, ...(opts.verbose ? ["--verbose"] : [])];
+}
+
+/** Starts this launcher as its own process with no window, its output in logFile. */
+function spawnDetached(args, log) {
+  fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 });
+  const fd = fs.openSync(log, "w", 0o600);
+  try {
+    return childProcess.spawn(process.execPath, args, { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+async function startBackground(opts, log, err, deps = {}) {
+  const home = deps.home || appHome();
+  const open = deps.openBrowser || openBrowser;
+  ensureBuilt(log);
+  const taken = await takeOverPort(opts, binaryVersion(), log, err, open);
+  if (taken !== undefined) return taken;
+  const logPath = logFile(home);
+  let child;
+  try { child = (deps.spawn || spawnDetached)(detachedArgs(opts), logPath); } catch (e) {
+    err(`Could not start PathSight in the background: ${e.message}\n`);
+    return 1;
+  }
+  let ended = null;
+  child.on("exit", (code) => { ended = `it exited with code ${code}`; });
+  child.on("error", (e) => { ended = e.message; });
+  const url = `http://127.0.0.1:${opts.port}/`;
+  for (let i = 0; i < 300 && ended === null; i++) {
+    await sleep(100);
+    const id = await identify(opts.port);
+    if (id && id.app === "pathsight" && id.supervisor === child.pid) {
+      child.unref();
+      log(`PathSight is running in the background on port ${opts.port}${opts.passthrough.includes("--demo") ? " with the demo estate" : ""}. It keeps running after you close this window.\n\n  ${url}\n\n`);
+      if (opts.browser) { open(url); log("It opens in your browser.\n"); }
+      log(STOP_HINT + `Its log: ${logPath}\n`);
+      return 0;
+    }
+  }
+  const tail = tailFile(logPath);
+  err(`PathSight did not start in the background (${ended || "it did not answer within 30 seconds"}).${tail ? "\n\n" + tail : ""}\n\nIts log: ${logPath}\n`);
+  return 1;
+}
+
+/**
+ * Runs the engine and watches it: restarts it with the new binary after
+ * Update, and ends when it ends. Resolves the exit code.
+ * deps (tests): engine { file, pre }, next, home, openBrowser.
+ */
+async function serveLoop(opts, log, err, deps = {}) {
+  const home = deps.home || appHome();
+  const engine = deps.engine || { file: BINARY, pre: [] };
+  const next = deps.next || NEXT_BINARY;
+  const binary = deps.binary || BINARY;
+  const open = deps.openBrowser || openBrowser;
+  const url = `http://127.0.0.1:${opts.port}/`;
+  const background = !!opts.detached;
+  writeLock(home, { supervisor: process.pid, port: opts.port, background, started: new Date().toISOString() });
+
+  let child = null;
+  let stopping = false;
+  const stop = () => { stopping = true; if (child && child.exitCode === null) child.kill("SIGTERM"); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  if (!IS_WINDOWS) process.on("SIGHUP", stop);
+
+  try {
+    for (let first = true; ; first = false) {
+      child = childProcess.spawn(engine.file, [...engine.pre, ...engineArgs(opts)], {
+        stdio: "inherit", windowsHide: true,
+        env: { ...process.env, PATHSIGHT_LAUNCHER_ROOT: ROOT, PATHSIGHT_NODE: process.execPath, PATHSIGHT_SUPERVISOR_PID: String(process.pid), PATHSIGHT_BACKGROUND: background ? "1" : "" },
+      });
+      const exited = new Promise((resolve) => {
+        child.on("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+        child.on("error", (e) => { err(`Could not start the engine: ${e.message}\n`); resolve(1); });
+      });
+      const ready = await Promise.race([waitForHealthy(url, 20000), exited.then(() => false)]);
+      if (ready && first) {
+        const demo = opts.passthrough.includes("--demo") ? " with the demo estate" : "";
+        if (background) log(`PathSight is running in the background${demo}: ${url} (launcher process ${process.pid})\n`);
+        else log(`\nPathSight UI is running${demo}:\n\n  ${url}\n\nPress Ctrl+C to stop, or use Quit in the UI.\n\n`);
+        if (opts.browser) open(url);
+      } else if (ready) {
+        log(`PathSight restarted with the update: ${url}\n`);
+      }
+      const code = await exited;
+      if (code === RESTART_CODE && !stopping) {
+        try {
+          if (fs.existsSync(next)) replaceBinary(next, binary, path.join(path.dirname(binary), path.basename(OLD_BINARY)));
+          else err("Update asked for a restart, but no new build was found; starting the current one again.\n");
+        } catch (e) {
+          err(`Could not put the new build in place (${e.message}); starting the current one again.\n`);
+        }
+        log("Restarting PathSight with the update...\n");
+        continue;
+      }
+      if (code === 0 && !stopping) log("PathSight stopped.\n");
+      return code;
+    }
+  } finally {
+    process.removeListener("SIGINT", stop);
+    process.removeListener("SIGTERM", stop);
+    if (!IS_WINDOWS) process.removeListener("SIGHUP", stop);
+    dropLock(home);
+  }
+}
+
 async function ui(args, log, err) {
   const opts = parseUiArgs(args);
   if (opts.help) { log(USAGE); return 0; }
-  if (opts.error) { err(`${opts.error}\nusage: node pathsight.cjs ui [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]\n`); return 2; }
-  if (!(await portFree(opts.port))) { err(`Port ${opts.port} is in use. Pick another with --port, e.g. node pathsight.cjs ui --port ${opts.port + 1}\n`); return 1; }
+  if (opts.error) { err(`${opts.error}\nusage: node pathsight.cjs ui [--background] [--port ${DEFAULT_PORT}] [--no-browser] [--demo] [--redact] [--verbose]\n`); return 2; }
+  if (opts.background && !opts.detached) return startBackground(opts, log, err);
   ensureBuilt(log);
-
-  const url = `http://127.0.0.1:${opts.port}/`;
-  const child = childProcess.spawn(BINARY, ["serve", ...opts.passthrough, "--no-open", "--addr", `127.0.0.1:${opts.port}`, ...(opts.verbose ? ["--verbose"] : [])], { stdio: "inherit" });
-  const stop = () => { if (!child.killed) child.kill("SIGTERM"); };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
-
-  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code ?? 0)));
-  const ready = await Promise.race([waitForHealthy(url, 20000), exited.then(() => false)]);
-  if (ready) {
-    log(`\nPathSight UI is running${opts.passthrough.includes("--demo") ? " with the demo estate" : ""}:\n\n  ${url}\n\nPress Ctrl+C to stop.\n\n`);
-    if (opts.browser) openBrowser(url);
+  cleanBinaries();
+  if (!opts.detached) {
+    const taken = await takeOverPort(opts, binaryVersion(), log, err, openBrowser);
+    if (taken !== undefined) return taken;
   }
-  return exited;
+  return serveLoop(opts, log, err);
+}
+
+async function stopCommand(args, log, err, deps = {}) {
+  const o = parseStopArgs(args);
+  if (o.help) { log("usage: node pathsight.cjs stop [--port N]\n"); return 0; }
+  if (o.error) { err(`${o.error}\nusage: node pathsight.cjs stop [--port N]\n`); return 2; }
+  const home = deps.home || appHome();
+  const lock = readLock(home);
+  const port = o.port || (lock && lock.port) || DEFAULT_PORT;
+  const id = await identify(port);
+  if (!id || id.other) {
+    if (lock && lock.port === port) { try { fs.unlinkSync(lockFile(home)); } catch { /* gone */ } }
+    log(`PathSight is not running on port ${port}.\n`);
+    return 0;
+  }
+  if (id.old) { err(`An older PathSight runs on port ${port} and has no stop command. Close its terminal window, or press Ctrl+C there.\n`); return 1; }
+  if (await stopRunning(port, id, deps.kill)) {
+    log(`Stopped PathSight on port ${port}.\n`);
+    return 0;
+  }
+  err(`PathSight on port ${port} did not stop. Its processes: ${[id.supervisor, id.pid].filter(Boolean).join(", ")}\n`);
+  return 1;
 }
 
 // ---------------------------------------------------------------------------
 // Command line
 // ---------------------------------------------------------------------------
+
+function runEngine(argv) {
+  const r = childProcess.spawnSync(BINARY, argv, { stdio: "inherit", windowsHide: true });
+  if (r.error) throw r.error;
+  return r.status ?? 1;
+}
 
 async function main(argv) {
   const log = (s) => process.stdout.write(s);
@@ -265,18 +645,26 @@ async function main(argv) {
       case "--help":
         log(USAGE);
         return 0;
+      case "-v":
+      case "--version":
+        // Same as `version`: the engine prints the version it was built at.
+        ensureBuilt(log);
+        return runEngine(["version"]);
       case "ui":
         return await ui(args, log, err);
-      case "build":
-        if (args.includes("--force") || needsBuild()) build(log);
+      case "stop":
+        return await stopCommand(args, log, err);
+      case "build": {
+        const b = parseBuildArgs(args);
+        if (b.error) { err(`${b.error}\nusage: node pathsight.cjs build [--force] [--out <file>]\n`); return 2; }
+        if (b.out || b.force || needsBuild()) build(log, b.out);
         else log("bin/pathsight is up to date.\n");
         return 0;
+      }
       default: {
-        // Everything else goes to the engine CLI: login, scan, scans, ...
+        // Everything else goes to the engine CLI: health, nodes, pods, ...
         ensureBuilt(log);
-        const r = childProcess.spawnSync(BINARY, argv, { stdio: "inherit" });
-        if (r.error) throw r.error;
-        return r.status ?? 1;
+        return runEngine(argv);
       }
     }
   } catch (e) {
@@ -285,7 +673,10 @@ async function main(argv) {
   }
 }
 
-module.exports = { parseUiArgs, needsBuild, newestMtime, npmCommand, DEFAULT_PORT };
+module.exports = {
+  parseUiArgs, parseStopArgs, parseBuildArgs, needsBuild, needsNpmCi, newestMtime, npmCommand, appHome, replaceBinary, cleanBinaries,
+  readLock, identify, serveLoop, stopCommand, detachedArgs, engineArgs, DEFAULT_PORT, RESTART_CODE,
+};
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => process.exit(code));

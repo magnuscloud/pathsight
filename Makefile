@@ -1,12 +1,11 @@
 # PathSight build targets. Run `make help` for a summary.
 
+# The version is kept in internal/version/version.go; builds add the commit.
 BINARY  := pathsight
 PKG     := github.com/magnuscloud/pathsight
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w \
-	-X $(PKG)/internal/version.Version=$(VERSION) \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 

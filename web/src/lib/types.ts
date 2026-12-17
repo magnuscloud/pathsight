@@ -77,7 +77,9 @@ export interface Estate {
 export interface Info {
   redact?: boolean;
   name: string;
+  /** The build: version plus commit, e.g. "0.1.0+9c2be7d". */
   version: string;
+  commit?: string;
   readOnly: boolean;
   demo: boolean;
 }
