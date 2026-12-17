@@ -35,5 +35,18 @@ func (b *builder) dns() {
 		// The same domain as a forward rule: the rule wins, which surprises people.
 		model.HostedZone{Ref: model.Ref{Provider: model.ProviderAWS, Account: Shared, ID: "Z0PRIVCORP", Name: "corp.example.com."}, Domain: "corp.example.com", Private: true, Records: 3,
 			VPCs:       []model.ZoneVPC{{VPCID: "vpc-shared01", Region: Region}},
-			RecordSets: []model.DNSRecord{{Name: "tools.corp.example.com", Type: "A", Values: []string{"10.50.2.20"}}}})
+			RecordSets: []model.DNSRecord{{Name: "tools.corp.example.com", Type: "A", Values: []string{"10.50.2.20"}}}},
+		// A parent zone on the same network as prod.internal.example.com:
+		// its records under prod.internal.example.com are never used there.
+		model.HostedZone{Ref: model.Ref{Provider: model.ProviderAWS, Account: Shared, ID: "Z0PRIVINT", Name: "internal.example.com."}, Domain: "internal.example.com", Private: true, Records: 5,
+			VPCs: []model.ZoneVPC{{VPCID: "vpc-prod01", Region: Region}, {VPCID: "vpc-shared01", Region: Region}},
+			RecordSets: []model.DNSRecord{{Name: "ldap.internal.example.com", Type: "A", Values: []string{"10.50.0.53"}},
+				{Name: "db.prod.internal.example.com", Type: "A", Values: []string{"10.21.0.99"}}}},
+		// Left over under the old naming, empty, and not on the hub.
+		model.HostedZone{Ref: model.Ref{Provider: model.ProviderAWS, Account: NonProd, ID: "Z0PRIVLEGACY", Name: "nonprod.legacy.example.net."}, Domain: "nonprod.legacy.example.net", Private: true, Records: 2,
+			VPCs: []model.ZoneVPC{{VPCID: "vpc-nonprod01", Region: Region}}},
+		// Outside the expected domains.
+		model.HostedZone{Ref: model.Ref{Provider: model.ProviderAWS, Account: Prod, ID: "Z0PRIVAPPS", Name: "apps.example.org."}, Domain: "apps.example.org", Private: true, Records: 3,
+			VPCs:       []model.ZoneVPC{{VPCID: "vpc-prod01", Region: Region}, {VPCID: "vpc-shared01", Region: Region}},
+			RecordSets: []model.DNSRecord{{Name: "portal.apps.example.org", Type: "A", Values: []string{"10.20.0.30"}}}})
 }

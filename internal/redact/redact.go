@@ -252,6 +252,11 @@ func (r *redactor) collect(v any, key string) {
 		r.scan(t)
 		if (nameKeys[key] || isHost(key, t)) && t != "" && !isPlaceholderSafe(t) {
 			r.add("NAME", strings.ToLower(t))
+			// A wildcard or suffix (*.example.org, .example.org) also hides the
+			// bare name, which rule text and sentences use.
+			if bare := strings.TrimLeft(t, "*."); bare != t && isHost(key, bare) {
+				r.add("NAME", strings.ToLower(bare))
+			}
 		}
 	}
 }

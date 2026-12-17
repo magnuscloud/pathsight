@@ -401,3 +401,42 @@ func TestRedactedInstanceTrace(t *testing.T) {
 		}
 	}
 }
+
+func TestInsightViews(t *testing.T) {
+	h := newTestServer(demoSource{demo.Combined()})
+	for path, want := range map[string]string{
+		"/api/v1/overview":          `"posture"`,
+		"/api/v1/firewall/insights": `"shadowedBy"`,
+		"/api/v1/dns/health":        `"missing-hub"`,
+	} {
+		w := do(h, "GET", path, "localhost")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %d %.300s", path, w.Code, w.Body.String())
+		}
+		w = do(h, "GET", path+"?redact=1", "localhost")
+		if w.Code != 200 || strings.Contains(w.Body.String(), "example.org") {
+			t.Errorf("%s redacted: %d still shows domains", path, w.Code)
+		}
+	}
+}
+
+func TestTraceToName(t *testing.T) {
+	h := newTestServer(demoSource{demo.Estate()})
+	get := func(q string) (int, trace.Result, string) {
+		w := do(h, "GET", "/api/v1/paths/trace?"+q, "localhost")
+		var r trace.Result
+		_ = json.Unmarshal(w.Body.Bytes(), &r)
+		return w.Code, r, w.Body.String()
+	}
+	code, r, body := get("fromVpc=vpc-prod01&to=updates.example.org&proto=tcp&port=443")
+	if code != 200 || r.Ports == nil || r.Ports.Result != trace.Allowed || len(r.Notes) == 0 || !strings.Contains(r.Notes[0], "stands in") {
+		t.Errorf("allowed name: %d %.600s", code, body)
+	}
+	code, r, body = get("fromVpc=vpc-prod01&to=unknown.example.net&proto=tcp&port=443")
+	if code != 200 || r.Ports == nil || r.Ports.Result != trace.Blocked {
+		t.Errorf("blocked name: %d %.600s", code, body)
+	}
+	if code, _, body := get("fromSite=HQ&to=updates.example.org&port=443"); code != 400 {
+		t.Errorf("name from a site: %d %s", code, body)
+	}
+}

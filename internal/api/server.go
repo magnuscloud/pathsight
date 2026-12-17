@@ -13,12 +13,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/magnuscloud/pathsight/internal/diag"
 	"github.com/magnuscloud/pathsight/internal/findings"
 	"github.com/magnuscloud/pathsight/internal/hybrid"
+	"github.com/magnuscloud/pathsight/internal/insights"
 	"github.com/magnuscloud/pathsight/internal/model"
 	"github.com/magnuscloud/pathsight/internal/redact"
 	"github.com/magnuscloud/pathsight/internal/report"
@@ -89,6 +91,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/report", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return report.Build(e), nil }))
 	mux.HandleFunc("GET /api/v1/report/compare", s.compare)
 	mux.HandleFunc("GET /api/v1/findings", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return findings.Build(e), nil }))
+	mux.HandleFunc("GET /api/v1/overview", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return insights.BuildOverview(e), nil }))
+	mux.HandleFunc("GET /api/v1/firewall/insights", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return insights.FirewallInsights(e), nil }))
+	mux.HandleFunc("GET /api/v1/dns/health", s.computed(func(e *model.Estate, _ url.Values) (any, error) { return insights.DNSHealth(e), nil }))
 	mux.HandleFunc("GET /api/v1/hybrid", s.estate(func(e *model.Estate) any { return hybrid.Build(e) }))
 	mux.HandleFunc("GET /api/v1/estate", s.estate(func(e *model.Estate) any { return e }))
 	if s.Setup != nil {
@@ -361,6 +366,19 @@ func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
 	if err != nil {
 		return trace.Result{}, fmt.Errorf("source: %w", err)
 	}
+	// The destination can be a DNS name: it is resolved as the source
+	// network would resolve it, and the name is checked against firewall
+	// domain rules.
+	host, note := strings.TrimSpace(q.Get("host")), ""
+	if name := strings.TrimSpace(q.Get("to")); isName(name) {
+		ip, n, err := nameEnd(e, from, name)
+		if err != nil {
+			return trace.Result{}, fmt.Errorf("destination: %w", err)
+		}
+		q = cloneValues(q)
+		q.Set("to", ip)
+		host, note = name, n
+	}
 	to, err := end("to")
 	if err != nil {
 		return trace.Result{}, fmt.Errorf("destination: %w", err)
@@ -369,7 +387,57 @@ func traceQuery(e *model.Estate, q url.Values) (trace.Result, error) {
 	if err != nil {
 		return trace.Result{}, err
 	}
-	return trace.TracePort(e, from, to, port), nil
+	if port != nil && host != "" {
+		port.Host = host
+	}
+	r := trace.TracePort(e, from, to, port)
+	if note != "" {
+		r.Notes = append([]string{note}, r.Notes...)
+	}
+	return r, nil
+}
+
+// isName reports whether a destination looks like a DNS name rather than
+// an address.
+func isName(s string) bool {
+	if s == "" || !strings.Contains(s, ".") {
+		return false
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return false
+	}
+	return strings.Trim(strings.ToLower(s), "0123456789.") != "" && strings.Trim(strings.ToLower(s), "abcdefghijklmnopqrstuvwxyz0123456789.-") == ""
+}
+
+// nameEnd resolves a name from the source network to an address to trace
+// to. A name nothing private answers is traced to the internet with a
+// documentation address standing in for its real one.
+func nameEnd(e *model.Estate, from trace.Endpoint, name string) (string, string, error) {
+	if from.VPCID == "" {
+		return "", "", fmt.Errorf("%s is a name; a name can only be traced from a VPC or VNet, which resolves it", name)
+	}
+	a, err := resolve.Resolve(e, from.VPCID, name, "A")
+	if err != nil {
+		return "", "", err
+	}
+	for _, v := range a.Values {
+		if ip, err := netip.ParseAddr(v); err == nil {
+			return ip.String(), name + " resolves to " + ip.String() + " (" + a.Summary + ")", nil
+		}
+	}
+	if a.Verdict == resolve.Public {
+		return insights.InternetProbe, name + " is resolved on the internet; its real address is not known, so " +
+			insights.InternetProbe + " stands in for it and the name is checked against firewall domain rules.", nil
+	}
+	return "", "", fmt.Errorf("%s: %s Enter its address with the name in the host field", name, a.Summary)
+}
+
+func cloneValues(q url.Values) url.Values {
+	c := url.Values{}
+	for k, v := range q {
+		c[k] = append([]string{}, v...)
+	}
+	return c
 }
 
 // compare answers what changed between an earlier saved scan (?base=<id>) and

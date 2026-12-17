@@ -196,17 +196,17 @@ func portRange(p string) (model.PortRange, bool) {
 func options(r *model.FirewallRule, s string) {
 	var buffer string
 	var pending string // last content, waiting for endswith/startswith
-	var ends bool
+	var ends, starts bool
 	flush := func() {
 		if pending == "" {
 			return
 		}
 		d := strings.ToLower(pending)
-		if ends && !strings.HasPrefix(d, ".") {
-			d = "*" + d // any name ending in it
+		if ends && !starts && !strings.HasPrefix(d, ".") {
+			d = "*" + d // any name ending in it; startswith too makes it exact
 		}
 		r.Domains = append(r.Domains, d)
-		pending, ends = "", false
+		pending, ends, starts = "", false, false
 	}
 	for _, opt := range splitOptions(s) {
 		key, val, _ := strings.Cut(opt, ":")
@@ -233,7 +233,9 @@ func options(r *model.FirewallRule, s string) {
 			if key == "dotprefix" && pending != "" && !strings.HasPrefix(pending, ".") {
 				pending = "." + pending
 			}
-		case key == "startswith" || key == "isdataat" || key == "bsize":
+		case key == "startswith":
+			starts = true
+		case key == "isdataat" || key == "bsize":
 			// anchors that keep an exact host name exact
 		case harmless[key]:
 		default:

@@ -159,3 +159,11 @@ func TestDomainMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestHostAnchors(t *testing.T) {
+	rules := ParseSuricata(`pass http any any -> any 80 (http.host; content:"repo.example.org"; startswith; endswith; sid:1;)
+pass tls any any -> any 443 (tls.sni; content:"example.org"; endswith; sid:2;)`, nil)
+	if len(rules) != 2 || rules[0].Domains[0] != "repo.example.org" || rules[1].Domains[0] != "*example.org" {
+		t.Fatalf("domains = %+v", rules)
+	}
+}
